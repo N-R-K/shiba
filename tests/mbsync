@@ -1,0 +1,10 @@
+#!/bin/sh
+: "${SHIBA_TEST_MBSYNC_LOG:?}"
+for a in "$@"; do printf '%s\n' "$a" >> "$SHIBA_TEST_MBSYNC_LOG"; done
+printf -- '--\n' >> "$SHIBA_TEST_MBSYNC_LOG"
+for last in "$@"; do :; done
+case "$last" in
+	hang) exec /bin/sleep 30 ;;
+	fail) exit 1 ;;
+	*) exit 0 ;;
+esac

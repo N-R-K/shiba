@@ -1,0 +1,24 @@
+#!/sbin/openrc-run
+# vim: filetype=sh
+
+description="run mbsync when watched IMAP mailboxes or a local Maildir change"
+supervisor="supervise-daemon"
+
+channel="${RC_SVCNAME#*.}"
+command="/usr/local/bin/shiba"
+command_args="${channel}"
+
+respawn_delay=30
+respawn_period=600
+
+depend() {
+	use net
+}
+
+start_pre() {
+	if [ "${channel}" = "${RC_SVCNAME}" ]; then
+		eerror "${RC_SVCNAME} cannot be started directly. Create a"
+		eerror "shiba.<channel> symlink and add it to a runlevel."
+		return 1
+	fi
+}

@@ -1,0 +1,236 @@
+.TH SHIBA 1 "November 2026" "SHIBA v0.0.1"
+.SH NAME
+shiba - watch IMAP mailboxes and run mbsync when they change
+.SH SYNOPSIS
+.B shiba
+.RB [ -C
+.IR PATH ]
+.RB [ -L
+.IR DIR ]
+.RB [ --log-lvl
+.IR LVL ]
+.RB [ -h ]
+.RB [ -v ]
+.I TARGET
+
+.SH DESCRIPTION
+.B shiba
+reads a configuration file and watches the local Maildir of the selected
+.I TARGET
+along with the configured IMAP mailboxes.
+When either changes, it runs
+.BR mbsync (1)
+for the target's channel.
+.B shiba
+does not modify mail itself and runs in the foreground; it does not daemonize.
+It opens one implicit TLS connection for each mailbox in the configured
+.B idle
+list; see
+.BR shiba.conf (5).
+Certificates and hostnames are always verified; there is no plaintext mode.
+
+.SH OPTIONS
+.TP
+.BI "-C, --config " PATH
+Path to the config file.
+The path is used as given, so a relative path is resolved from the working
+directory; a leading
+.B ~/
+is expanded with an absolute
+.BR $HOME .
+Without this option,
+.B $XDG_CONFIG_HOME/shiba/config.ini
+is used if
+.B XDG_CONFIG_HOME
+is absolute.
+A non-empty relative value is an error;
+empty or unset falls back to
+.BR $HOME/.config/shiba/config.ini .
+.TP
+.BI "-L, --lock-dir " DIR
+Lock directory.
+Overrides the config's
+.B lock_dir
+and defaults to
+.B ${TMPDIR:-/tmp}/shiba
+when neither is set.
+A relative or empty
+.B $TMPDIR
+is ignored.
+.TP
+.BI "--log-lvl " LVL
+Comma-separated list of log levels to enable.
+A leading
+.RB ' - '
+disables a level; names are case insensitive.
+.B all
+enables or disables every level except
+.BR color .
+See LOGGING.
+.TP
+.B "-h, --help"
+Print the usage text to standard output and exit.
+.TP
+.B "-v, --version"
+Print version information to standard output and exit.
+
+.SH LOGGING
+All logs are written to standard error.
+The default enabled levels are
+.BR fatal ,
+.BR error ,
+.B warn
+and
+.BR info .
+If standard error is a terminal and
+.B NO_COLOR
+is unset or empty,
+.B color
+is enabled automatically;
+.B --log-lvl
+overrides this.
+Available levels are:
+.TP
+.B fatal
+A fatal error; the process is ending.
+.TP
+.B error
+Errors, including usage and configuration errors.
+.TP
+.B warn
+Non-fatal warnings.
+.TP
+.B info
+Informational messages, including sync outcomes.
+.TP
+.B debug
+Debugging output.
+.TP
+.B color
+Enable or disable ANSI colors.
+.TP
+.B all
+All levels except
+.BR color .
+.P
+Usage errors are logged at
+.BR error ,
+so
+.B --log-lvl=-error
+can hide the message without changing the exit status.
+
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+When set to a non-empty string, disables automatic colored logs.
+Overridden by
+.BR --log-lvl .
+.TP
+.B XDG_CONFIG_HOME
+Used for the default config path when absolute.
+When no
+.B -C
+is given, a non-empty relative value is an error;
+empty or unset falls back to
+.BR $HOME/.config/shiba/config.ini .
+.TP
+.B HOME
+Fallback for the default config path and used to expand a leading
+.B ~/
+in paths.
+.TP
+.B TMPDIR
+Base for the default lock directory when absolute.
+A relative or empty value is ignored.
+.P
+The
+.B mbsync
+child inherits the environment.
+
+.SH CONFIGURATION
+See
+.BR shiba.conf (5).
+Sections are
+.B [general]
+and
+.BI "[target:" NAME ] ;
+the
+.I NAME
+given on the command line selects the target.
+
+.SH SIGNALS
+.B shiba
+handles the following signals:
+.TP
+.BR SIGTERM ", " SIGINT ", " SIGHUP
+Shut down.
+The first such signal sends IDLE DONE to the connections, terminates a running
+.B mbsync
+child with
+.B SIGTERM
+and starts a 30 second grace period.
+The child is sent
+.B SIGKILL
+after 4 seconds if it has not exited.
+A second termination signal forces an immediate shutdown.
+
+.SH EXIT STATUS
+.TP
+.B 0
+Help or version printed successfully.
+.TP
+.B 1
+A fatal runtime error, including password, TLS or lock failures;
+also a write failure while printing help or version.
+.TP
+.B 2
+A usage or configuration error, or out of memory.
+.TP
+.BI 128+ signo
+Shutdown by signal: 143 for
+.B SIGTERM
+and 130 for
+.BR SIGINT .
+
+.SH CAVEATS
+Only one
+.B mbsync
+run happens at a time.
+The per-channel lock in the lock directory coordinates
+.B shiba
+instances only; it does not coordinate external
+.B mbsync
+runs.
+.P
+The Maildir root must contain real
+.BR new/ ,
+.B cur/
+and
+.B tmp/
+directories.
+The root symlink is followed once;
+.B new/
+and
+.B cur/
+are watched,
+.B tmp/
+is not.
+The initial scan marks the target dirty for an initial sync.
+
+.P
+When
+.B mbsync
+pulls in messages, the resulting Maildir changes are seen as local changes.
+They can cause a spurious, usually no-op, sync once
+.B cooldown
+has elapsed.
+
+.SH AUTHORS
+NRK <nrk@disroot.org>
+
+.SH BUGS
+Report bugs by email to <nrk@disroot.org>.
+
+.SH SEE ALSO
+.BR shiba.conf (5),
+.BR mbsync (1)

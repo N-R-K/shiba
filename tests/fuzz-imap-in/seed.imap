@@ -1,0 +1,8 @@
+a1 OK done
+* 3 EXISTS
++ go ahead
+* 1 FETCH {4}
+a
+b
+* OK "x{3}"
+* BYE [ALERT] bye

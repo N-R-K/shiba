@@ -1,0 +1,285 @@
+.TH SHIBA.CONF 5 "November 2026" "SHIBA v0.0.1"
+.SH NAME
+shiba.conf - configuration file for shiba
+
+.SH DESCRIPTION
+.B shiba.conf
+defines the targets that
+.BR shiba (1)
+can watch.
+A target selected on the command line is read from its
+.B [target:NAME]
+section, with defaults taken from
+.BR "[general]" .
+.B shiba
+watches the target's Maildir and IMAP mailboxes and runs
+.BR mbsync (1)
+when either changes.
+
+.SH FILE LOCATION
+The location of the config file is determined in the following order:
+.TP
+.B "-C, --config"
+When given, its argument is used as the config path.
+A relative path is resolved from the working directory; a leading
+.B ~/
+is expanded with an absolute
+.BR $HOME .
+.TP
+.B XDG_CONFIG_HOME
+If set to an absolute path,
+.I $XDG_CONFIG_HOME/shiba/config.ini
+is used.
+When no
+.B -C
+is given, a non-empty relative value is an error;
+empty or unset falls back to
+.IR $HOME/.config/shiba/config.ini .
+.TP
+.B HOME
+Otherwise
+.I $HOME/.config/shiba/config.ini
+is used.
+If neither is available, it is an error.
+
+.SH FILE FORMAT
+.B shiba.conf
+uses INI format.
+.P
+.B Sections
+are
+.B [general]
+or
+.BI "[target:" NAME ] .
+Section and key names are case insensitive; values are case sensitive.
+The target name after
+.B target:
+is matched exactly and cannot contain
+.B /
+or control bytes.
+.P
+.B Key=Value
+pairs use
+.BR = " or " :
+as the separator.
+The first separator wins, so a value may contain either character.
+Leading and trailing whitespace is stripped from keys and values.
+Optional outer double quotes around a value are removed.
+An empty value is an error except for
+.BR ca_file ,
+where it selects the system roots.
+.P
+.B Comments
+start with
+.B #
+or
+.B ;
+and are ignored only on whole lines.
+.P
+Values may contain the following escape sequences:
+.RS 6n
+.TP
+.B "\en"
+denotes a newline character.
+.TP
+.B "\et"
+denotes a tab character.
+.TP
+.B "\e\e"
+denotes a backslash character.
+.TP
+.BI "\e" "CHAR"
+is replaced by
+.IR CHAR .
+.RE
+.P
+Unknown section types are skipped with a warning.
+Sections for other targets are skipped silently.
+The last occurrence of a key wins; a repeated header for the selected target
+starts that section over.
+A key outside a section, an unknown key, or a target-only key in
+.B [general]
+is an error.
+
+.SH CONFIGURATION OPTIONS
+Shared keys may be set in
+.B [general]
+or in a target, with the target's value taking precedence.
+Target-only keys may be set only in
+.BI "[target:" NAME ] .
+
+.SS Shared keys
+.TP
+.BR safety_net_interval " (default 20m)"
+Periodic safety-net rescan.
+Failed sync runs are retried with a doubling
+.B retry_backoff
+capped by this interval.
+.TP
+.BR debounce " (default 4s)"
+How long local changes must stay quiet before a sync is triggered.
+.TP
+.BR debounce_max " (default 24s)"
+Upper bound on debouncing.
+Must not be less than
+.BR debounce .
+.TP
+.BR cooldown " (default 90s)"
+After a successful sync run, suppress further runs for this long.
+.TP
+.BR mbsync_timeout " (default 10m)"
+How long a child may run before it is terminated.
+.TP
+.BR retry_backoff " (default 30s)"
+Initial backoff after a failed sync run.
+It doubles on consecutive failures and is capped by
+.BR safety_net_interval .
+.TP
+.B lock_dir
+Directory for per-channel lock files.
+Unset by default:
+.B -L
+overrides this key, otherwise
+.B ${TMPDIR:-/tmp}/shiba
+is used.
+Must be absolute or start with
+.BR ~/ .
+
+.SS Target keys
+.TP
+.BR host " (required)"
+IMAP server hostname.
+.TP
+.BR user " (required)"
+Login user name.
+At most 1024 ASCII bytes, with no control bytes.
+.TP
+.BR password_file " or " password_command " (exactly one is required)"
+The password is at most 4096 bytes total, including an optional final
+newline, and at least one byte remains after removing it.
+All remaining bytes must be printable ASCII.
+It is loaded once into a locked page and is never logged.
+.B password_file
+must be absolute or start with
+.BR ~/ .
+.B password_command
+runs as
+.B "/bin/sh -c"
+with stdin from
+.B /dev/null
+and a 60 second deadline; on timeout it is sent
+.B SIGTERM ,
+then
+.B SIGKILL
+after 1 second.
+.TP
+.BR maildir " (required)"
+Absolute or
+.B ~/
+path to the local Maildir, searched recursively.
+The root symlink is followed once.
+A Maildir is a directory with real
+.BR new/ ,
+.B cur/
+and
+.B tmp/
+directories;
+.B new/
+and
+.B cur/
+are watched,
+.B tmp/
+is not.
+.TP
+.BR port " (default 993)"
+IMAP port, from 1 to 65535.
+The connection always uses implicit TLS.
+.TP
+.BR mbsync_channel " (default: target name)"
+Channel passed to
+.BR mbsync .
+A leading
+.B -
+is allowed;
+.B shiba
+passes
+.B --
+before the channel to
+.BR mbsync .
+.TP
+.BR idle " (default INBOX)"
+Comma-separated list of remote mailboxes to IDLE, from 1 to 32 entries.
+Each entry is at most 1024 ASCII bytes; empty entries and duplicates are
+rejected.
+One connection is opened per entry.
+.TP
+.B mbsync_config
+Absolute or
+.B ~/
+path passed to
+.B mbsync
+with
+.BR -c .
+When unset, no
+.B -c
+option is passed.
+.TP
+.BR ca_file " (unset or empty: system roots)"
+Absolute or
+.B ~/
+path to a CA certificate file.
+Certificates and hostnames are always verified.
+.P
+The paths
+.BR maildir ,
+.BR lock_dir ,
+.BR password_file ,
+.B mbsync_config
+and
+.B ca_file
+must be absolute or start with
+.BR ~/ ;
+.BR ~/
+requires an absolute
+.BR $HOME .
+An empty
+.B ca_file
+selects the system roots.
+
+.SH DURATION
+Duration values for the shared keys are positive decimal integers with an
+optional
+.BR s ,
+.B m
+or
+.B h
+suffix for seconds, minutes or hours.
+A plain integer is seconds.
+A value must fit a millisecond deadline.
+
+.SH EXAMPLE
+.EX
+[general]
+safety_net_interval = 20m
+debounce = 4s
+debounce_max = 24s
+cooldown = 90s
+
+[target:primary]
+host = imap.example.com
+user = you@example.com
+password_file = /home/user/.config/shiba/password
+port = 993
+maildir = /home/user/Mail/primary
+idle = INBOX,Junk
+.EE
+
+.SH AUTHORS
+NRK <nrk@disroot.org>
+
+.SH BUGS
+Report bugs by email to <nrk@disroot.org>.
+
+.SH SEE ALSO
+.BR shiba (1),
+.BR mbsync (1)
