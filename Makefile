@@ -12,15 +12,12 @@ shiba: main_posix.c tls.c watcher_inotify.c core.c config.c pass.c imap.c imapco
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(LDFLAGS) -o $@ main_posix.c $(LDLIBS) $(MBEDTLS_LIBS)
 
 install: shiba
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
-	mkdir -p $(DESTDIR)$(PREFIX)/share/man/man1
-	mkdir -p $(DESTDIR)$(PREFIX)/share/man/man5
-	cp shiba $(DESTDIR)$(PREFIX)/bin/shiba
-	chmod 755 $(DESTDIR)$(PREFIX)/bin/shiba
-	cp etc/shiba.1 $(DESTDIR)$(PREFIX)/share/man/man1/shiba.1
-	chmod 644 $(DESTDIR)$(PREFIX)/share/man/man1/shiba.1
-	cp etc/shiba.conf.5 $(DESTDIR)$(PREFIX)/share/man/man5/shiba.conf.5
-	chmod 644 $(DESTDIR)$(PREFIX)/share/man/man5/shiba.conf.5
+	install -d $(DESTDIR)$(PREFIX)/bin
+	install -d $(DESTDIR)$(PREFIX)/share/man/man1
+	install -d $(DESTDIR)$(PREFIX)/share/man/man5
+	install -m 755 shiba $(DESTDIR)$(PREFIX)/bin/shiba
+	install -m 644 etc/shiba.1 $(DESTDIR)$(PREFIX)/share/man/man1/shiba.1
+	install -m 644 etc/shiba.conf.5 $(DESTDIR)$(PREFIX)/share/man/man5/shiba.conf.5
 
 clean:
 	rm -f shiba
