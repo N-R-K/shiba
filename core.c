@@ -306,7 +306,7 @@ vec__grow(Arena *a, void *data, Size *cap, Size elemsize, Size align)
 #define vec_push(V, A) ( \
 	((V)->data = ((V)->len >= (V)->cap) ? \
 		vec__grow((A), (V)->data, &(V)->cap, \
-			SIZEOF((V)->data[0]), _Alignof((V)->data[0])) : \
+			SIZEOF((V)->data[0]), _Alignof(__typeof__((V)->data[0]))) : \
 		(V)->data), \
 	(V)->data + (V)->len++ \
 )
