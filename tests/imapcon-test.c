@@ -173,7 +173,7 @@ pump(Server *s)
 		if (os_poll(&p, 1, 0) <= 0) {
 			return;
 		}
-		imap_con_ready(&s->con, p.rev, s->now);
+		imap_con_ready(&s->con, s->now);
 	}
 }
 
@@ -625,12 +625,12 @@ test_write_rewarms_deadline(void)
 		return;
 	}
 	send_str(s.sv[1], S("* OK hi\r\n"));
-	imap_con_ready(&s.con, OS_READ, s.now);
+	imap_con_ready(&s.con, s.now);
 	check(s.con.state == IMAP_CON_LOGIN_SENT, "the greeting queues LOGIN");
 	check(s.con.woff < s.con.wlen, "LOGIN is still pending");
 
 	s.now = 100 * 1000;
-	imap_con_ready(&s.con, OS_WRITE, s.now);
+	imap_con_ready(&s.con, s.now);
 	check(s.con.woff == 0 && s.con.wlen == 0, "the write completes");
 	check(wiped(&s.con), "the LOGIN buffer is wiped after the write");
 	check(imap_con_next_ms(&s.con, s.now) == 5 * 60 * 1000,
@@ -767,7 +767,7 @@ test_close_wipes(void)
 		return;
 	}
 	send_str(s.sv[1], S("* OK hi\r\n"));
-	imap_con_ready(&s.con, OS_READ, s.now);
+	imap_con_ready(&s.con, s.now);
 	check(s.con.woff < s.con.wlen, "LOGIN is pending before the close");
 	check(!wiped(&s.con), "the pending LOGIN is in the write buffer");
 	server_close(&s);

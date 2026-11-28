@@ -653,7 +653,7 @@ os_conn_open(int fd)
 
 // `scratch` is by value: mbedtls copies the hostname before it goes away.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Str ca_file, Arena scratch)
+os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
 {
 	*c = (OsConn){ .fd = -1, .kind = OS_CONN_TLS };
 	OsConnTls *t = calloc(1, sizeof *t);

@@ -81,8 +81,7 @@ dns_cache_check(void)
 		ok = tls_state.dns_ok;
 		if (ok) {
 			OsConn c;
-			ok = os_conn_connect(&c, host, ntohs(sa.sin_port),
-				(Str){0}, scratch);
+			ok = os_conn_connect(&c, host, ntohs(sa.sin_port), scratch);
 			if (ok) {
 				u8 buf[1];
 				for (int i = 0; i < 50 && tls_state.dns_cached; ++i) {
@@ -148,9 +147,9 @@ dns_stale_check(void)
 		ok = tls_state.dns_ok;
 		if (ok) {
 			OsConn a = { .fd = -1 }, b = { .fd = -1 };
-			ok = os_conn_connect(&a, host, port, (Str){0}, scratch);
+			ok = os_conn_connect(&a, host, port, scratch);
 			if (ok) {
-				ok = os_conn_connect(&b, host, port, (Str){0}, scratch);
+				ok = os_conn_connect(&b, host, port, scratch);
 			}
 			if (ok) {
 				freeaddrinfo(tls_state.dns_addrs);
@@ -216,7 +215,7 @@ imap_fail_run(OsConn c)
 			break;
 		}
 		if (r > 0) {
-			imap_con_ready(&con, p.rev, os_now_ms());
+			imap_con_ready(&con, os_now_ms());
 		}
 	}
 	imap_con_close(&con);
@@ -264,7 +263,7 @@ main(int argc, char **argv)
 	}
 
 	OsConn c;
-	if (!os_conn_connect(&c, host, (u16)pr.n, (Str){0}, scratch)) {
+	if (!os_conn_connect(&c, host, (u16)pr.n, scratch)) {
 		Str err = os_conn_err(&c);
 		fprintf(stderr, "connect failed: %.*s\n", (int)err.len, (char *)err.s);
 		os_conn_close(&c);

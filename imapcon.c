@@ -450,7 +450,7 @@ imap_con_poll(const ImapCon *c, OsPoll *p)
 }
 
 static void
-imap_con_ready(ImapCon *c, u8 rev, i64 now)
+imap_con_ready(ImapCon *c, i64 now)
 {
 	if (c->conn.fd < 0 || c->state == IMAP_CON_FAILED
 	    || c->state == IMAP_CON_NO_IDLE) {

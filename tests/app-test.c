@@ -189,11 +189,10 @@ os_close(int fd)
 // A scripted implicit-TLS transport: replies are fed after the matching client
 // write, and a fake fd is ready when a reply, EOF or a pending write exists.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Str ca_file, Arena scratch)
+os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
 {
 	(void)host;
 	(void)port;
-	(void)ca_file;
 	(void)scratch;
 	ASSERT(ncon < FC_SLOTS);
 	Size slot = ncon++;
@@ -1802,7 +1801,7 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 	Conn cons[1] = {0};
 	Size nopen = 0;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, (Str){0}, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem));
 	cons[0].backoff_ms = tgt.retry_backoff_ms;
 	imap_con_start(&cons[0].con, conn, tgt.user, S("s3cr3t"),
 		tgt.idle[0], eout, 0);
@@ -2052,14 +2051,14 @@ run_conn_stable_case(void)
 	Size nopen = 0;
 	for (Size i = 0; i < 2; ++i) {
 		OsConn conn;
-		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, (Str){0}, conn_ctx.mem));
+		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem));
 		cons[i].backoff_ms = tgt.retry_backoff_ms;
 		imap_con_start(&cons[i].con, conn, tgt.user, S("s3cr3t"),
 			tgt.idle[0], eout, 0);
 		cons[i].active = true;
 		++nopen;
 		for (int k = 0; k < 4; ++k) {
-			imap_con_ready(&cons[i].con, OS_READ | OS_WRITE, 0);
+			imap_con_ready(&cons[i].con, 0);
 		}
 		ASSERT(cons[i].con.state == IMAP_CON_IDLE);
 	}
@@ -2131,13 +2130,13 @@ run_conn_order_case(void)
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, (Str){0}, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
 		S("INBOX"), eout, 0);
 	for (int i = 0; i < 4; ++i) {
-		imap_con_ready(&cons[0].con, OS_READ | OS_WRITE, 0);
+		imap_con_ready(&cons[0].con, 0);
 	}
 	ASSERT(cons[0].con.state == IMAP_CON_IDLE);
 	imap_con_leave_idle(&cons[0].con, 0);
@@ -2192,14 +2191,14 @@ run_conn_renew_stop_case(void)
 	Out *eout = out_create(&conn_ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, (Str){0}, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
 		S("INBOX"), eout, 0);
 	cons[0].active = true;
 	for (int i = 0; i < 4; ++i) {
-		imap_con_ready(&cons[0].con, OS_READ | OS_WRITE, 0);
+		imap_con_ready(&cons[0].con, 0);
 	}
 	ASSERT(cons[0].con.state == IMAP_CON_IDLE);
 	cons[0].con.renew_armed = true;

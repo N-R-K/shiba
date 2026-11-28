@@ -345,7 +345,7 @@ daemon_conn_start(Daemon *d, Arena scratch, Size i, i64 now)
 	c->goodbye = false;
 	c->stable_armed = false;
 	OsConn conn = {0};
-	if (!os_conn_connect(&conn, t->host, t->port, c->ca_file, scratch)) {
+	if (!os_conn_connect(&conn, t->host, t->port, scratch)) {
 		Str why = os_conn_err(&conn);
 		log(d->eout, LOG_WARN, S("IMAP `"), t->idle[i], S("`: "),
 			why.len > 0 ? why : S("cannot connect"));
@@ -421,7 +421,7 @@ daemon_conns_ready(Daemon *d, OsPoll *set, i64 now)
 	for (Size i = 0; i < d->ncons; ++i) {
 		Conn *c = &d->cons[i];
 		if (set[POLL_CON + i].rev && c->active) {
-			imap_con_ready(&c->con, set[POLL_CON + i].rev, now);
+			imap_con_ready(&c->con, now);
 			daemon_conn_harvest(d, i, now);
 		}
 	}

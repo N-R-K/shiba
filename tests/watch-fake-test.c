@@ -144,12 +144,11 @@ os_conn_open(int fd)
 }
 
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Str ca_file, Arena scratch)
+os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
 {
 	(void)c;
 	(void)host;
 	(void)port;
-	(void)ca_file;
 	(void)scratch;
 	return false;
 }

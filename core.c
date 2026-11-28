@@ -138,9 +138,9 @@ static OsConn os_conn_open(int fd);
 // with `ca_file` when non-empty. False only when the attempt cannot start;
 // on false `os_conn_err` says why and `os_conn_close` is still safe. A true
 // return only means `fd >= 0`: the first read or write drives the TCP connect
-// and the TLS handshake to completion. `scratch` backs the host, port and CA
+// and the TLS handshake to completion. `scratch` backs the host and port
 // strings for this call only.
-static bool os_conn_connect(OsConn *, Str host, u16 port, Str ca_file, Arena scratch);
+static bool os_conn_connect(OsConn *, Str host, u16 port, Arena scratch);
 // Initialize TLS once for the process; logs its own fatal line on failure.
 static bool os_tls_init(Out *eout, Str ca_file, Arena scratch);
 // Decode a raw wait status: exit code for a normal exit, 128 + signal otherwise.
