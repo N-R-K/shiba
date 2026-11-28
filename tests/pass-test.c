@@ -133,6 +133,7 @@ os_poll(OsPoll *set, Size n, i64 timeout_ms)
 static OsIo
 os_read(int fd, u8 *buf, Size len)
 {
+	(void)len;
 	ASSERT(fd == PASSFD);
 	if (read_err) {
 		return (OsIo){ .err = OS_IO_ERR };
