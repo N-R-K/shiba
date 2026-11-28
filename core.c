@@ -817,7 +817,7 @@ log__start(Out *o, LogLVL lvl)
 	case LOG_WARN:  out_strv(o, cb, ylo, n, S("[WARN]  "), cn, ylo,); break;
 	case LOG_ERROR: out_strv(o, cb, red, n, S("[ERROR] "), cn, red,); break;
 	case LOG_FATAL: out_strv(o, cb, red, n, S("[FATAL] "), cn, red,); break;
-	default: ASSERT(!"unreachable"); break;
+	default: ASSERT(0 && "unreachable"); break;
 	}
 }
 
