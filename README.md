@@ -30,7 +30,7 @@ Ideally, `shiba` should be invoked via a service manager so that it's properly
 supervised.
 
 The config file defaults to
-`${XDG_CONFIG_HOME:-${HOME}/.config}/shiba/config.ini` and may be overridden via
+`${XDG_CONFIG_HOME:-${HOME}/.config}/shiba/shiba.conf` and may be overridden via
 cli `-C` flag.
 
 See [shiba(1)](etc/shiba.1) and [shiba.conf(5)](etc/shiba.conf.5) for more

@@ -39,13 +39,13 @@ directory; a leading
 is expanded with an absolute
 .BR $HOME .
 Without this option,
-.B $XDG_CONFIG_HOME/shiba/config.ini
+.B $XDG_CONFIG_HOME/shiba/shiba.conf
 is used if
 .B XDG_CONFIG_HOME
 is absolute.
 A non-empty relative value is an error;
 empty or unset falls back to
-.BR $HOME/.config/shiba/config.ini .
+.BR $HOME/.config/shiba/shiba.conf .
 .TP
 .BI "-L, --lock-dir " DIR
 Lock directory.
@@ -132,7 +132,7 @@ When no
 .B -C
 is given, a non-empty relative value is an error;
 empty or unset falls back to
-.BR $HOME/.config/shiba/config.ini .
+.BR $HOME/.config/shiba/shiba.conf .
 .TP
 .B HOME
 Fallback for the default config path and used to expand a leading

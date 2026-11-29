@@ -70,8 +70,8 @@ log_lvl_apply(Out *eout, Str list)
 	return 0;
 }
 
-// The config file: `-C`, else $XDG_CONFIG_HOME/shiba/config.ini, else
-// $HOME/.config/shiba/config.ini. A relative $XDG_CONFIG_HOME is an error
+// The config file: `-C`, else $XDG_CONFIG_HOME/shiba/shiba.conf, else
+// $HOME/.config/shiba/shiba.conf. A relative $XDG_CONFIG_HOME is an error
 // unless `-C` supplies the path. `ok` is false when no path is available.
 typedef struct {
 	Str  path;
@@ -94,14 +94,14 @@ cfg_path(AppCtx *ctx, Str cli)
 			return ret;
 		}
 		Str dir = str_cat(&ctx->mem, xdg, S("/shiba"));
-		ret.path = str_cat(&ctx->mem, dir, S("/config.ini"));
+		ret.path = str_cat(&ctx->mem, dir, S("/shiba.conf"));
 		ret.ok = true;
 		return ret;
 	}
 	Str home = ctx->env.HOME;
 	if (home.len > 0) {
 		Str dir = str_cat(&ctx->mem, home, S("/.config/shiba"));
-		ret.path = str_cat(&ctx->mem, dir, S("/config.ini"));
+		ret.path = str_cat(&ctx->mem, dir, S("/shiba.conf"));
 		ret.ok = true;
 		return ret;
 	}
@@ -866,7 +866,7 @@ shiba_run(AppCtx *ctx, Str *args, Size nargs)
 		return cli_error(eout, conf.err.len > 0 ? conf.err :
 			S("cannot find the config file; set $XDG_CONFIG_HOME or $HOME, or pass -C"));
 	}
-	log(eout, LOG_DEBUG, S("config file: `"), conf.path, S("`"));
+	log(eout, LOG_INFO, S("config file: `"), conf.path, S("`"));
 
 	OsFile file = os_read_file(&ctx->mem, conf.path);
 	if (file.err != OS_FILE_OK) {
