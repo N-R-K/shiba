@@ -1,6 +1,7 @@
 #!/bin/sh
 tmp=$(mktemp -d); daemon=; srv=; srv2=;
 trap 'for p in "$daemon" "$srv" "$srv2"; do test -n "$p" && { kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; done; rm -rf "$tmp"' EXIT;
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP;
 chmod 700 "$tmp";
 printf 's3cr3t\n' > "$tmp/pass";
 printf '[general]\nbogus = 1\n' > "$tmp/bad.ini";
