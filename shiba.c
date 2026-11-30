@@ -184,7 +184,7 @@ typedef struct { OsCmd sync; } Cmds;
 typedef struct {
 	ImapCon con;
 	Str ca_file;
-	bool active;
+	bool active, up;
 	bool retry_armed, goodbye;
 	bool stable_armed;
 	i64 retry_ms, backoff_ms, stable_ms;
@@ -322,6 +322,11 @@ daemon_conn_harvest(Daemon *d, Size i, i64 now)
 		c->stable_armed = false;
 		c->backoff_ms = d->tgt->retry_backoff_ms;
 	}
+	if (!c->up && st == IMAP_CON_IDLE) {
+		c->up = true;
+		log(d->eout, LOG_INFO, S("IMAP `"), c->con.mailbox,
+			S("`: connected"));
+	}
 	if (st == IMAP_CON_FAILED || st == IMAP_CON_NO_IDLE) {
 		bool permanent = c->con.permanent || st == IMAP_CON_NO_IDLE;
 		daemon_conn_release(d, c);
@@ -344,6 +349,7 @@ daemon_conn_start(Daemon *d, Arena scratch, Size i, i64 now)
 	c->retry_armed = false;
 	c->goodbye = false;
 	c->stable_armed = false;
+	c->up = false;
 	OsConn conn = {0};
 	if (!os_conn_connect(&conn, t->host, t->port, scratch)) {
 		Str why = os_conn_err(&conn);

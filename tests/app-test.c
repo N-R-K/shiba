@@ -1914,6 +1914,8 @@ run_conn_open_case(void)
 	Str err = cap_str(2);
 	bool ok = status == 143 && ncon == 2 &&
 		!contains(err, "grace period expired") &&
+		conn_count(err, S("IMAP `INBOX`: connected")) == 1 &&
+		conn_count(err, S("IMAP `Junk`: connected")) == 1 &&
 		contains(conn_cli(0), "LOGIN \"u\" \"s3cr3t\"\r\n") &&
 		contains(conn_cli(0), "EXAMINE \"INBOX\"\r\n") &&
 		contains(conn_cli(0), "IDLE\r\n") &&
@@ -1937,6 +1939,7 @@ run_conn_change_case(void)
 		contains(err, "sync child: exited with status 0 after ") &&
 		conn_count(conn_cli(0), S("DONE\r\n")) == 2 &&
 		conn_count(conn_cli(0), S("IDLE\r\n")) == 2 &&
+		conn_count(err, S("IMAP `INBOX`: connected")) == 1 &&
 		conn_clean(err);
 	conn_check(ok, 1, "change fact while IDLE");
 }
@@ -1955,7 +1958,9 @@ run_conn_catchup_case(void)
 	Str err = cap_str(2);
 	bool ok = status == 143 && spawns == 1 &&
 		contains(err, "sync child: exited with status 0 after ") &&
-		contains(err, "connection closed") && conn_clean(err);
+		contains(err, "connection closed") &&
+		conn_count(err, S("IMAP `INBOX`: connected")) == 1 &&
+		conn_clean(err);
 	conn_check(ok, 2, "SELECT EXISTS on reconnect");
 
 	conn_begin();
@@ -1979,6 +1984,24 @@ run_conn_catchup_case(void)
 	ok = status == 143 && spawns == 0 && ncon >= 2 &&
 		contains(err, "cannot start TLS connection") && conn_clean(err);
 	conn_check(ok, 4, "failed reconnect");
+}
+
+// a successful reconnect is announced like the first connection
+static void
+run_conn_reconnect_log_case(void)
+{
+	conn_begin();
+	conn_idle_script(0);
+	conn_eof_after(0, 4);
+	conn_idle_script(1);
+	const ConnSig sigs[] = { { 12, SIGTERM } };
+	int status = conn_daemon_run(sigs, ARRLEN(sigs), 1200000, 1000);
+	Str err = cap_str(2);
+	bool ok = status == 143 && ncon == 2 &&
+		conn_count(err, S("connection closed")) == 1 &&
+		conn_count(err, S("IMAP `INBOX`: connected")) == 2 &&
+		conn_clean(err);
+	conn_check(ok, 15, "connected log on reconnect");
 }
 
 // EOF doubles the delay up to the safety net; a past-SELECT state resets it
@@ -2232,6 +2255,7 @@ run_conn_cases(void)
 	run_conn_order_case();
 	run_conn_cap_backoff_case();
 	run_conn_renew_stop_case();
+	run_conn_reconnect_log_case();
 }
 
 int
