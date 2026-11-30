@@ -68,6 +68,7 @@ dns_cache_check(void)
 	}
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
+	OsConnTls slot = {0};
 	mbedtls_ssl_config_init(&tls_state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
@@ -81,7 +82,7 @@ dns_cache_check(void)
 		ok = tls_state.dns_ok;
 		if (ok) {
 			OsConn c;
-			ok = os_conn_connect(&c, host, ntohs(sa.sin_port), scratch);
+			ok = os_conn_connect(&c, host, ntohs(sa.sin_port), scratch, &slot);
 			if (ok) {
 				u8 buf[1];
 				for (int i = 0; i < 50 && tls_state.dns_cached; ++i) {
@@ -133,6 +134,7 @@ dns_stale_check(void)
 	}
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
+	OsConnTls ta = {0}, tb = {0};
 	mbedtls_ssl_config_init(&tls_state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
@@ -147,9 +149,9 @@ dns_stale_check(void)
 		ok = tls_state.dns_ok;
 		if (ok) {
 			OsConn a = { .fd = -1 }, b = { .fd = -1 };
-			ok = os_conn_connect(&a, host, port, scratch);
+			ok = os_conn_connect(&a, host, port, scratch, &ta);
 			if (ok) {
-				ok = os_conn_connect(&b, host, port, scratch);
+				ok = os_conn_connect(&b, host, port, scratch, &tb);
 			}
 			if (ok) {
 				freeaddrinfo(tls_state.dns_addrs);
@@ -256,6 +258,7 @@ main(int argc, char **argv)
 	}
 	u8 scratchbuf[1 << 16];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
+	OsConnTls slot = {0};
 	if (!tls_init(cafile, scratch)) {
 		fprintf(stderr, "tls_init: %.*s\n",
 			(int)tls_state.err.len, (char *)tls_state.err.s);
@@ -263,7 +266,7 @@ main(int argc, char **argv)
 	}
 
 	OsConn c;
-	if (!os_conn_connect(&c, host, (u16)pr.n, scratch)) {
+	if (!os_conn_connect(&c, host, (u16)pr.n, scratch, &slot)) {
 		Str err = os_conn_err(&c);
 		fprintf(stderr, "connect failed: %.*s\n", (int)err.len, (char *)err.s);
 		os_conn_close(&c);

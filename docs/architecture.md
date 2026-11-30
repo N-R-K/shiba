@@ -54,8 +54,9 @@ this way, not what the code says.
   pipe, timers, then ready fds. Poll slots, timers and connection records are
   fixed structures reserved before the first poll; a reconnect reuses its
   connection record rather than growing a queue. The no-allocation invariant is
-  about persistent state: TLS/DNS setup on a reconnect still uses scratch and
-  libc allocations, so the loop is not literally allocation-free.
+  about persistent state: shiba's TLS slot and DNS copy are fixed arena storage
+  reused on reconnect; mbedTLS internals and the libc DNS cache may still
+  allocate, so the loop is not literally allocation-free.
 - One dirty flag coalesces local and remote changes behind quiet/debounce timers;
   a change during a run re-dirties the channel. The safety-net timer carries its
   own flag so retry backoff cannot postpone the full-channel sync.
@@ -102,11 +103,12 @@ this way, not what the code says.
   verification, no plaintext fallback. Connect and handshake are non-blocking
   steps so the poll loop is never stalled.
 - The unconditional guarantee is a bounded number of TLS contexts: one
-  process-wide configuration plus one context in each fixed connection slot
-  (`MAX_CONS`), at most one per configured IDLE mailbox. A bounded
-  allocator pool is guaranteed only when mbedTLS allocator hooks and their
-  wiring exist; they are not wired here, so a distro build may allocate through
-  libc. Do not claim a stronger pool guarantee.
+  process-wide configuration plus one arena-backed context in each fixed
+  connection slot, one per configured IDLE mailbox (`nidle`, at most
+  `MAX_CONS`). shiba's slot and per-connection DNS copy come from the process
+  arena; a bounded allocator pool for mbedTLS itself is guaranteed only when
+  its allocator hooks are wired, which they are not, so a distro build may
+  still allocate through libc. Do not claim a stronger pool guarantee.
 
 ## Not implemented / future direction
 

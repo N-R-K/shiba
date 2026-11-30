@@ -50,10 +50,11 @@ static TlsState tls_state;
 // paths share `hwant`, the direction the handshake waits on; once it is up,
 // `rwant` and `wwant` belong to the read and write paths separately so one
 // succeeding operation cannot clear the other's direction.
-typedef struct {
+struct OsConnTls {
 	int fd;
 	const struct addrinfo *cur;
 	struct addrinfo *addrs;
+	u8 addrbuf[4096];
 	i64 connect_deadline;
 	int connect_errno;
 	u16 port;
@@ -67,7 +68,14 @@ typedef struct {
 	Size errlen;
 	u8 errbuf[256];
 	mbedtls_ssl_context ssl;
-} OsConnTls;
+};
+
+// `ai_addr` is a `struct sockaddr *`, but a stored address may be IPv6; the
+// union gives the copy an aligned cell and the right pointer type without a cast.
+union TlsSockaddr {
+	struct sockaddr sa;
+	struct sockaddr_storage ss;
+};
 
 static void
 out_cstr(Out *o, const char *s)
@@ -212,14 +220,21 @@ tls_init(Str ca_file, Arena scratch)
 	return true;
 }
 
-static bool
-os_tls_init(Out *eout, Str ca_file, Arena scratch)
+static TlsSlots
+os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
+	TlsSlots r = {0};
+	r.slots = arena_array(mem, OsConnTls *, n);
+	for (Size i = 0; i < n; ++i) {
+		r.slots[i] = arena_item(mem, OsConnTls);
+	}
+	Arena scratch = *mem;                 // after persistent allocations
 	if (!tls_init(ca_file, scratch)) {
 		log(eout, LOG_FATAL, S("TLS unavailable: "), tls_state.err);
-		return false;
+		return r;
 	}
-	return true;
+	r.ok = true;
+	return r;
 }
 
 static int
@@ -249,42 +264,27 @@ tls_recv(void *ctx, unsigned char *buf, size_t len)
 		? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
 }
 
-static void
-tls_addrs_free(struct addrinfo *ai)
-{
-	while (ai) {
-		struct addrinfo *next = ai->ai_next;
-		free(ai->ai_addr);
-		free(ai);
-		ai = next;
-	}
-}
-
 static struct addrinfo *
-tls_addrs_dup(const struct addrinfo *src)
+tls_addrs_copy(Arena *a, const struct addrinfo *src)
 {
 	struct addrinfo *head = NULL, **tail = &head;
 	for (; src; src = src->ai_next) {
-		struct addrinfo *n = calloc(1, sizeof *n);
+		struct addrinfo *n = arena_item_soft(a, struct addrinfo);
 		if (!n) {
-			break;
+			return NULL;
 		}
 		n->ai_family = src->ai_family;
 		n->ai_socktype = src->ai_socktype;
 		n->ai_protocol = src->ai_protocol;
 		n->ai_addrlen = src->ai_addrlen;
-		n->ai_addr = malloc((size_t)src->ai_addrlen);
-		if (!n->ai_addr) {
-			free(n);
-			break;
+		union TlsSockaddr *addr = arena_item_soft(a, union TlsSockaddr);
+		if (!addr) {
+			return NULL;
 		}
-		memcpy(n->ai_addr, src->ai_addr, (size_t)src->ai_addrlen);
+		n->ai_addr = &addr->sa;
+		memcpy(addr, src->ai_addr, (size_t)src->ai_addrlen);
 		*tail = n;
 		tail = &n->ai_next;
-	}
-	if (src) {
-		tls_addrs_free(head);
-		return NULL;
 	}
 	return head;
 }
@@ -635,8 +635,6 @@ os_conn_close(OsConn *c)
 		if (t->ssl_inited) {
 			mbedtls_ssl_free(&t->ssl);
 		}
-		tls_addrs_free(t->addrs);
-		free(t);
 		c->impl = NULL;
 	}
 	if (c->fd >= 0) {
@@ -653,13 +651,12 @@ os_conn_open(int fd)
 
 // `scratch` is by value: mbedtls copies the hostname before it goes away.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
+os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *slot)
 {
 	*c = (OsConn){ .fd = -1, .kind = OS_CONN_TLS };
-	OsConnTls *t = calloc(1, sizeof *t);
-	if (!t) {
-		return false; // out of memory, with no state to explain it
-	}
+	OsConnTls *t = slot;
+	ASSERT(t != NULL);
+	*t = (OsConnTls){0};
 	c->impl = t;
 	t->fd = -1;
 	if (host.len <= 0 || str_index(host, '\0') >= 0
@@ -685,7 +682,8 @@ os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
 		conn_err_end(t, &o);
 		return false;
 	}
-	t->addrs = tls_addrs_dup(tls_state.dns_addrs);
+	Arena addrs = arena_create(t->addrbuf, (Size)sizeof t->addrbuf);
+	t->addrs = tls_addrs_copy(&addrs, tls_state.dns_addrs);
 	if (!t->addrs) {
 		Out o = conn_err_begin(t);
 		out_str(&o, S("cannot copy resolved addresses"));

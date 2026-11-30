@@ -10,9 +10,10 @@ Documented exceptions, not to be "fixed" without revisiting
 
 - `watch.c` walks directories with `opendir`/`readdir`/`openat` directly; the
   seam is `os_watch_*` and `watch.c` owns the walk.
-- `tls.c` allocates through libc; TLS/DNS setup may use libc allocations and a
-  distro build may allocate through libc. The `tls.c` `malloc`/`calloc`/`free`
-  use is the instance already known.
+- mbedTLS internals allocate through libc: `mbedtls_platform_set_calloc_free`
+  is process-global and mbedTLS frees mid-life, so the arena cannot back it.
+  shiba's own TLS slot and DNS copy are arena-backed; a distro build may still
+  allocate through libc.
 
 ## Bool arguments instead of named flags
 
@@ -81,7 +82,8 @@ Always brace `if`/`for`/`while` bodies.
 
 Low severity: test harnesses, but the style applies repo-wide.
 
-- [ ] `calloc` [tests/imapcon-test.c:780](../tests/imapcon-test.c#L780)
+- [x] `calloc` [tests/imapcon-test.c:780](../tests/imapcon-test.c#L780); now a
+      stack slot.
 - [ ] `malloc`/`free` [tests/lock-test.c:33](../tests/lock-test.c#L33),
       [148](../tests/lock-test.c#L148); [tests/pass-posix-test.c:54](../tests/pass-posix-test.c#L54),
       [65](../tests/pass-posix-test.c#L65), [72](../tests/pass-posix-test.c#L72),

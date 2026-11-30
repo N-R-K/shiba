@@ -219,6 +219,7 @@ typedef struct {
 	Target *tgt;   // borrowed connection settings
 	Str   pass;    // borrowed, one locked page shared by every connection
 	Conn *cons; Size ncons; // one per configured mailbox, fixed for the loop
+	OsConnTls **tls; // one carved TLS slot per configured mailbox
 	Cmds  cmds;
 	bool  dirty;   // local changes waiting for the trigger layer
 	bool  pending;  // a sync run is owed
@@ -351,7 +352,7 @@ daemon_conn_start(Daemon *d, Arena scratch, Size i, i64 now)
 	c->stable_armed = false;
 	c->up = false;
 	OsConn conn = {0};
-	if (!os_conn_connect(&conn, t->host, t->port, scratch)) {
+	if (!os_conn_connect(&conn, t->host, t->port, scratch, d->tls[i])) {
 		Str why = os_conn_err(&conn);
 		log(d->eout, LOG_WARN, S("IMAP `"), t->idle[i], S("`: "),
 			why.len > 0 ? why : S("cannot connect"));
@@ -753,7 +754,8 @@ daemon_loop(Daemon *d, Arena mem)
 static int
 daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds cmds)
 {
-	if (!os_tls_init(eout, t->ca_file, ctx->mem)) {
+	TlsSlots tls = os_tls_init(eout, t->ca_file, &ctx->mem, t->nidle);
+	if (!tls.ok) {
 		return 1;
 	}
 	int sigfd = os_signal_init();
@@ -761,7 +763,7 @@ daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds c
 		log(eout, LOG_FATAL, S("cannot create the signal pipe"));
 		return 1;
 	}
-	Daemon d = { .eout = eout, .sigfd = sigfd,
+	Daemon d = { .eout = eout, .sigfd = sigfd, .tls = tls.slots,
 		.tgt = t, .pass = password, .safety_ms = t->safety_net_ms,
 		.child_timeout_ms = t->mbsync_timeout_ms, .cmds = cmds,
 		.debounce_ms = t->debounce_ms, .debounce_max_ms = t->debounce_max_ms,

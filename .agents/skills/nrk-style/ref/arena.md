@@ -6,7 +6,9 @@ typedef struct {
 	u8 *end;
 } Arena;
 
-enum { AZERO = 0x1 };
+enum { ARENA_ZERO = 0x1 };
+// A caller needing non-fatal overflow can add `ARENA_SOFTFAIL = 0x2` and return
+// NULL from arena_alloc instead of calling oom().
 
 static Arena
 arena_create(u8 *start, Size size)
@@ -37,7 +39,7 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	}
 	u8 *ret = a->beg + pad;
 	a->beg += (size * cnt) + pad;
-	if (flags & AZERO) {
+	if (flags & ARENA_ZERO) {
 		for (Size i = 0; i < size * cnt; ++i) {
 			ret[i] = 0;
 		}
@@ -45,9 +47,9 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	return ret;
 }
 
-#define arena_item(A, T)       ((T *)arena_alloc((A), 1, SIZEOF(T), (Size)_Alignof(T), AZERO))
+#define arena_item(A, T)       ((T *)arena_alloc((A), 1, SIZEOF(T), (Size)_Alignof(T), ARENA_ZERO))
 #define arena_array(A, T, N)   ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), 0))
-#define arena_array_zero(A, T, N) ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), AZERO))
+#define arena_array_zero(A, T, N) ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), ARENA_ZERO))
 ```
 
 Lifetime conventions:

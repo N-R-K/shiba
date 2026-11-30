@@ -74,6 +74,7 @@ typedef struct {
 static FakeConn fcons[FC_SLOTS];
 static Size ncon, conn_fail_at = (Size)-1, nconn_close;
 static i64 conn_at[FC_SLOTS];
+static OsConnTls *fake_tls[FC_SLOTS];
 static bool watch_ready;
 static u8 order[4];
 static Size norder;
@@ -189,11 +190,12 @@ os_close(int fd)
 // A scripted implicit-TLS transport: replies are fed after the matching client
 // write, and a fake fd is ready when a reply, EOF or a pending write exists.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch)
+os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *tls_slot)
 {
 	(void)host;
 	(void)port;
 	(void)scratch;
+	(void)tls_slot;
 	ASSERT(ncon < FC_SLOTS);
 	Size slot = ncon++;
 	FakeConn *f = &fcons[slot];
@@ -447,13 +449,15 @@ os_status_code(int status)
 	return status;
 }
 
-static bool
-os_tls_init(Out *eout, Str ca_file, Arena scratch)
+static TlsSlots
+os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
 	(void)eout;
-	(void)scratch;
 	tls_ca_seen = ca_file;
-	return true;
+	TlsSlots r = {0};
+	r.slots = arena_array_zero(mem, OsConnTls *, n);
+	r.ok = true;
+	return r;
 }
 
 static void
@@ -1282,8 +1286,8 @@ run_grace_cases(void)
 		if (DOUBLE[i]) {
 			sig_push(SIGTERM);
 		}
-		Daemon d = { .eout = eout, .sigfd = SIGFD, .tgt = &no_target,
-			.nopen = 1 };
+		Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
+			.tgt = &no_target, .nopen = 1 };
 
 		int status = daemon_loop(&d, ctx.mem);
 		Size npolls = polls;
@@ -1369,7 +1373,8 @@ run_child_cases(void)
 		if (c->redirty) {
 			script_dirty(c->inject_poll);
 		}
-		Daemon d = { .eout = eout, .sigfd = SIGFD, .tgt = &no_target,
+		Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
+			.tgt = &no_target,
 			.cmds = { .sync = { .argv = built } },
 			.child_timeout_ms = c->timeout_ms, .pending = true };
 		child_daemon = &d;
@@ -1408,7 +1413,8 @@ static void
 policy_init(Daemon *d, Out *eout, i64 debounce, i64 max, i64 cooldown,
 	i64 backoff, i64 safety, bool pending)
 {
-	*d = (Daemon){ .eout = eout, .sigfd = SIGFD, .tgt = &no_target,
+	*d = (Daemon){ .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
+		.tgt = &no_target,
 		.cmds = { .sync = { .argv = built } },
 		.child_timeout_ms = 100000,
 		.debounce_ms = debounce, .debounce_max_ms = max,
@@ -1801,7 +1807,7 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 	Conn cons[1] = {0};
 	Size nopen = 0;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, NULL));
 	cons[0].backoff_ms = tgt.retry_backoff_ms;
 	imap_con_start(&cons[0].con, conn, tgt.user, S("s3cr3t"),
 		tgt.idle[0], eout, 0);
@@ -1811,7 +1817,7 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 	*vec_push(&argv, &conn_ctx.mem) = S("mbsync");
 	*vec_push(&argv, &conn_ctx.mem) = S("-q");
 	Cmds cmds = { .sync = os_cmd_build(&conn_ctx.mem, argv) };
-	Daemon d = { .eout = eout, .sigfd = SIGFD,
+	Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
 		.tgt = &tgt, .pass = SC("s3cr3t"), .cons = cons, .ncons = 1,
 		.nopen = nopen, .cmds = cmds, .debounce_ms = tgt.debounce_ms,
 		.debounce_max_ms = tgt.debounce_max_ms,
@@ -2074,7 +2080,7 @@ run_conn_stable_case(void)
 	Size nopen = 0;
 	for (Size i = 0; i < 2; ++i) {
 		OsConn conn;
-		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem));
+		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, NULL));
 		cons[i].backoff_ms = tgt.retry_backoff_ms;
 		imap_con_start(&cons[i].con, conn, tgt.user, S("s3cr3t"),
 			tgt.idle[0], eout, 0);
@@ -2085,7 +2091,7 @@ run_conn_stable_case(void)
 		}
 		ASSERT(cons[i].con.state == IMAP_CON_IDLE);
 	}
-	Daemon d = { .eout = eout, .sigfd = SIGFD,
+	Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
 		.tgt = &tgt, .pass = SC("s3cr3t"), .cons = cons, .ncons = 2,
 		.nopen = nopen, .safety_net_ms = tgt.safety_net_ms,
 		.backoff_base_ms = tgt.retry_backoff_ms };
@@ -2153,7 +2159,7 @@ run_conn_order_case(void)
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, NULL));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
@@ -2173,7 +2179,7 @@ run_conn_order_case(void)
 	Str idle[] = { SC("INBOX") };
 	Target tgt = { .idle = idle, .nidle = 1, .host = SC("h"),
 		.user = SC("u"), .port = 993, .retry_backoff_ms = 1000 };
-	Daemon d = { .eout = eout, .sigfd = SIGFD,
+	Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
 		.tgt = &tgt, .pass = SC("s3cr3t"), .watch = &watch,
 		.cons = cons, .ncons = 1, .nopen = 1,
 		.safety_net_ms = 1200000 };
@@ -2214,7 +2220,7 @@ run_conn_renew_stop_case(void)
 	Out *eout = out_create(&conn_ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, NULL));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
@@ -2229,7 +2235,7 @@ run_conn_renew_stop_case(void)
 	Str idle[] = { SC("INBOX") };
 	Target tgt = { .idle = idle, .nidle = 1, .host = SC("h"),
 		.user = SC("u"), .port = 993, .retry_backoff_ms = 1000 };
-	Daemon d = { .eout = eout, .sigfd = SIGFD,
+	Daemon d = { .eout = eout, .sigfd = SIGFD, .tls = fake_tls,
 		.tgt = &tgt, .pass = SC("s3cr3t"), .cons = cons, .ncons = 1,
 		.nopen = 1, .safety_net_ms = 1200000 };
 	script_sig(1, SIGTERM);

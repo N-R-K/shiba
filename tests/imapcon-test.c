@@ -777,14 +777,10 @@ test_close_wipes(void)
 static void
 test_connect_timeout(void)
 {
-	OsConnTls *t = calloc(1, sizeof *t);
-	check(t != NULL, "connect timeout alloc");
-	if (!t) {
-		return;
-	}
-	t->fd = -1;
-	t->connect_deadline = 0;
-	OsConn c = { .fd = -1, .kind = OS_CONN_TLS, .impl = t };
+	OsConnTls t = {0};
+	t.fd = -1;
+	t.connect_deadline = 0;
+	OsConn c = { .fd = -1, .kind = OS_CONN_TLS, .impl = &t };
 	Out log = {0};
 	ImapCon con;
 	imap_con_start(&con, c, S("u"), S("p"), S("INBOX"), &log, 0);

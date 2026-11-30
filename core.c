@@ -35,7 +35,7 @@ typedef struct { u8 *s; Size len; } Str;
 typedef struct { Str head, tail; bool found; } StrPair;
 typedef struct { u8 *beg, *end; } Arena;
 typedef struct { Str *data; Size len, cap; } Strs;
-enum { AZERO = 0x1 };
+enum { ARENA_ZERO = 0x1, ARENA_SOFTFAIL = 0x2 };
 
 typedef enum {
 	LOG_ERROR  = 1 << 0,
@@ -116,6 +116,10 @@ static OsIo os_read(int fd, u8 *buf, Size len);
 enum { OS_WRITE_ALL = 1 << 0, OS_WRITE_NONBLOCK = 1 << 1 };
 static OsIo os_write(int fd, u8 *buf, Size len, u32 flags);
 static void os_close(int fd);
+// The TLS slot storage. `tls.c` defines `struct OsConnTls`; naming it here keeps
+// mbedTLS out of core.c while the seam can hand slots to connections.
+typedef struct OsConnTls OsConnTls;
+typedef struct { OsConnTls **slots; bool ok; } TlsSlots;
 // A connected stream: a plain socket or implicit TLS. `impl` is opaque platform
 // state, NULL for a plain socket. The caller opens the fd non-blocking and `fd`
 // is what the poll set waits on.
@@ -139,10 +143,12 @@ static OsConn os_conn_open(int fd);
 // on false `os_conn_err` says why and `os_conn_close` is still safe. A true
 // return only means `fd >= 0`: the first read or write drives the TCP connect
 // and the TLS handshake to completion. `scratch` backs the host and port
-// strings for this call only.
-static bool os_conn_connect(OsConn *, Str host, u16 port, Arena scratch);
-// Initialize TLS once for the process; logs its own fatal line on failure.
-static bool os_tls_init(Out *eout, Str ca_file, Arena scratch);
+// strings for this call only. `slot` is the connection's own carved TLS state.
+static bool os_conn_connect(OsConn *, Str host, u16 port, Arena scratch,
+                            OsConnTls *slot);
+// Initialize TLS once for the process and carve `n` connection slots from
+// `mem`; logs its own fatal line on failure.
+static TlsSlots os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n);
 // Decode a raw wait status: exit code for a normal exit, 128 + signal otherwise.
 static int os_status_code(int status);
 // Create the signal self-pipe, install the SIGINT/SIGTERM/SIGHUP/SIGCHLD
@@ -271,23 +277,29 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	Size avail = a->end - a->beg;
 	Size pad = -(uintptr_t)a->beg & (align - 1);
 	if (!((avail-pad) >= 0 && cnt <= (avail-pad)/size)) {
+		if (flags & ARENA_SOFTFAIL) {
+			return NULL;
+		}
 		oom();
 	}
 	u8 *ret = a->beg + pad;
 	a->beg += (size*cnt) + pad;
-	if (flags & AZERO) for (Size i = 0; i < (size*cnt); ++i) {
+	if (flags & ARENA_ZERO) for (Size i = 0; i < (size*cnt); ++i) {
 		ret[i] = 0x0;
 	}
 	return ret;
 }
 #define arena_item(A, T) ((T *)arena_alloc( \
-	(A), 1, (Size)sizeof(T), (Size)_Alignof(T), AZERO \
+	(A), 1, (Size)sizeof(T), (Size)_Alignof(T), ARENA_ZERO \
+))
+#define arena_item_soft(A, T) ((T *)arena_alloc( \
+	(A), 1, (Size)sizeof(T), (Size)_Alignof(T), ARENA_ZERO | ARENA_SOFTFAIL \
 ))
 #define arena_array(A, T, CNT) ((T *)arena_alloc( \
 	(A), (CNT), (Size)sizeof(T), (Size)_Alignof(T), 0x0 \
 ))
 #define arena_array_zero(A, T, CNT) ((T *)arena_alloc( \
-	(A), (CNT), (Size)sizeof(T), (Size)_Alignof(T), AZERO \
+	(A), (CNT), (Size)sizeof(T), (Size)_Alignof(T), ARENA_ZERO \
 ))
 
 static void *
