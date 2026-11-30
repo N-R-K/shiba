@@ -138,6 +138,12 @@ test_arena(void)
 	Arena p = arena_create(pmem, 1 << 10);
 	CHECK(p.beg != NULL && p.end-p.beg == (1 << 10));
 	free(pmem);
+
+	// a full arena: ARENA_SOFTFAIL reports overflow instead of calling oom()
+	Arena full = fresh_arena();
+	CHECK(arena_alloc(&full, SIZEOF(mem), 1, 1, 0) != NULL);
+	CHECK(arena_alloc(&full, 1, 1, 1, ARENA_SOFTFAIL) == NULL);
+	CHECK(arena_item_soft(&full, u64) == NULL);
 }
 
 ////////////// strings

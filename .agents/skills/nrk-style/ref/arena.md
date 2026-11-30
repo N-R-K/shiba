@@ -6,9 +6,7 @@ typedef struct {
 	u8 *end;
 } Arena;
 
-enum { ARENA_ZERO = 0x1 };
-// A caller needing non-fatal overflow can add `ARENA_SOFTFAIL = 0x2` and return
-// NULL from arena_alloc instead of calling oom().
+enum { ARENA_ZERO = 0x1, ARENA_SOFTFAIL = 0x2 };
 
 static Arena
 arena_create(u8 *start, Size size)
@@ -35,6 +33,9 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	Size pad = (Size)(-(uintptr_t)a->beg & (uintptr_t)(align - 1));
 	Size avail = (a->end - a->beg) - pad;
 	if (avail < 0 || cnt > avail / size) {
+		if (flags & ARENA_SOFTFAIL) {
+			return NULL;
+		}
 		oom(); // non-local exit; never returns
 	}
 	u8 *ret = a->beg + pad;
@@ -47,8 +48,8 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	return ret;
 }
 
-#define arena_item(A, T)       ((T *)arena_alloc((A), 1, SIZEOF(T), (Size)_Alignof(T), ARENA_ZERO))
-#define arena_array(A, T, N)   ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), 0))
+#define arena_item(A, T)      ((T *)arena_alloc((A), 1, SIZEOF(T), (Size)_Alignof(T), ARENA_ZERO))
+#define arena_array(A, T, N)  ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), 0))
 #define arena_array_zero(A, T, N) ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), ARENA_ZERO))
 ```
 

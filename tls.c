@@ -12,7 +12,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -68,13 +67,6 @@ struct OsConnTls {
 	Size errlen;
 	u8 errbuf[256];
 	mbedtls_ssl_context ssl;
-};
-
-// `ai_addr` is a `struct sockaddr *`, but a stored address may be IPv6; the
-// union gives the copy an aligned cell and the right pointer type without a cast.
-union TlsSockaddr {
-	struct sockaddr sa;
-	struct sockaddr_storage ss;
 };
 
 static void
@@ -277,12 +269,14 @@ tls_addrs_copy(Arena *a, const struct addrinfo *src)
 		n->ai_socktype = src->ai_socktype;
 		n->ai_protocol = src->ai_protocol;
 		n->ai_addrlen = src->ai_addrlen;
-		union TlsSockaddr *addr = arena_item_soft(a, union TlsSockaddr);
+		// exactly `ai_addrlen` bytes, aligned for any socket address; a full
+		// `sockaddr_storage` cell per address wastes ~100 bytes of the 4 KiB slot
+		u8 *addr = arena_alloc(a, 1, (Size)src->ai_addrlen,
+			(Size)_Alignof(struct sockaddr_storage), ARENA_SOFTFAIL);
 		if (!addr) {
 			return NULL;
 		}
-		n->ai_addr = &addr->sa;
-		memcpy(addr, src->ai_addr, (size_t)src->ai_addrlen);
+		n->ai_addr = memcpy(addr, src->ai_addr, (size_t)src->ai_addrlen);
 		*tail = n;
 		tail = &n->ai_next;
 	}

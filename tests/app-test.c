@@ -75,6 +75,10 @@ static FakeConn fcons[FC_SLOTS];
 static Size ncon, conn_fail_at = (Size)-1, nconn_close;
 static i64 conn_at[FC_SLOTS];
 static OsConnTls *fake_tls[FC_SLOTS];
+// `OsConnTls` is incomplete here (no `tls.c` in this suite), so a slot is an
+// opaque token: one distinct byte per connection stands in for the real slot.
+static u8 tls_tokens[FC_SLOTS];
+static OsConnTls *conn_tls[FC_SLOTS]; // the slot each connection was handed
 static bool watch_ready;
 static u8 order[4];
 static Size norder;
@@ -195,9 +199,10 @@ os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *tls_slo
 	(void)host;
 	(void)port;
 	(void)scratch;
-	(void)tls_slot;
+	ASSERT(tls_slot != NULL); // the daemon must hand each connection a slot
 	ASSERT(ncon < FC_SLOTS);
 	Size slot = ncon++;
+	conn_tls[slot] = tls_slot;
 	FakeConn *f = &fcons[slot];
 	conn_at[slot] = loop_ms;
 	f->fd = FC_BASE + (int)slot;
@@ -453,9 +458,11 @@ static TlsSlots
 os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
 	(void)eout;
+	(void)mem;
 	tls_ca_seen = ca_file;
 	TlsSlots r = {0};
-	r.slots = arena_array_zero(mem, OsConnTls *, n);
+	ASSERT(n <= FC_SLOTS);
+	r.slots = fake_tls; // the real one hands out one distinct slot per mailbox
 	r.ok = true;
 	return r;
 }
@@ -672,6 +679,8 @@ plat_reset(void)
 	for (Size i = 0; i < FC_SLOTS; ++i) {
 		fcons[i] = (FakeConn){0};
 		conn_at[i] = 0;
+		fake_tls[i] = (OsConnTls *)&tls_tokens[i];
+		conn_tls[i] = NULL;
 	}
 	ncon = 0;
 	conn_fail_at = (Size)-1;
@@ -1807,7 +1816,7 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 	Conn cons[1] = {0};
 	Size nopen = 0;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, NULL));
+	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[0]));
 	cons[0].backoff_ms = tgt.retry_backoff_ms;
 	imap_con_start(&cons[0].con, conn, tgt.user, S("s3cr3t"),
 		tgt.idle[0], eout, 0);
@@ -1919,6 +1928,8 @@ run_conn_open_case(void)
 	int status = conn_run(ini, sigs, ARRLEN(sigs));
 	Str err = cap_str(2);
 	bool ok = status == 143 && ncon == 2 &&
+		conn_tls[0] != NULL && conn_tls[1] != NULL &&
+		conn_tls[0] != conn_tls[1] && // each connection gets its own TLS slot
 		!contains(err, "grace period expired") &&
 		conn_count(err, S("IMAP `INBOX`: connected")) == 1 &&
 		conn_count(err, S("IMAP `Junk`: connected")) == 1 &&
@@ -2080,7 +2091,7 @@ run_conn_stable_case(void)
 	Size nopen = 0;
 	for (Size i = 0; i < 2; ++i) {
 		OsConn conn;
-		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, NULL));
+		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[i]));
 		cons[i].backoff_ms = tgt.retry_backoff_ms;
 		imap_con_start(&cons[i].con, conn, tgt.user, S("s3cr3t"),
 			tgt.idle[0], eout, 0);
@@ -2159,7 +2170,7 @@ run_conn_order_case(void)
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, NULL));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
@@ -2220,7 +2231,7 @@ run_conn_renew_stop_case(void)
 	Out *eout = out_create(&conn_ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, NULL));
+	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
 	Conn cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),

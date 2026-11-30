@@ -476,7 +476,7 @@ main(int argc, char **argv)
 	}
 
 	AppCtx ctx = {0};
-	ctx.mem = arena_create(malloc(1 << 20), 1 << 20);
+	ctx.mem = arena_create(malloc(1 << 22), 1 << 22);
 	ctx.env.NO_COLOR = env_str("NO_COLOR");
 	ctx.env.XDG_CONFIG_HOME = env_str("XDG_CONFIG_HOME");
 	ctx.env.HOME = env_str("HOME");
