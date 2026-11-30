@@ -16,7 +16,7 @@ typedef struct {
 #define SC(X)        { (u8 *)(X), SIZEOF(X) - 1 }
 ```
 
-Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites. Write a missing `str_*` helper instead of inline indexing:
+Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Typical helpers:
 
 ```c
 static Str
