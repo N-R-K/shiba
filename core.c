@@ -459,14 +459,13 @@ str_match(Str s, Str match, unsigned flags)
 	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
 }
 
-// True when s starts with match (case per nocase) and that token ends there:
+// True when s starts with match (case per flags) and that token ends there:
 // at the end of s or at a SP.
 static bool
-str_match_tok(Str s, Str match, bool nocase)
+str_match_tok(Str s, Str match, unsigned flags)
 {
 	ASSERT(match.len > 0);
-	unsigned flags = STR_MATCH_PREFIX | (nocase ? STR_MATCH_NOCASE : 0);
-	if (!str_match(s, match, flags)) {
+	if (!str_match(s, match, flags | STR_MATCH_PREFIX)) {
 		return false;
 	}
 	Str rest = str_shave_head(s, match.len);

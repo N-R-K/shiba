@@ -166,13 +166,13 @@ imap_status_of(Str s, ImapStatus *st, Str *after)
 {
 	Str kw;
 	ImapStatus v;
-	if (str_match_tok(s, S("OK"), true)) {
+	if (str_match_tok(s, S("OK"), STR_MATCH_NOCASE)) {
 		kw = S("OK");
 		v = IMAP_TAG_OK;
-	} else if (str_match_tok(s, S("NO"), true)) {
+	} else if (str_match_tok(s, S("NO"), STR_MATCH_NOCASE)) {
 		kw = S("NO");
 		v = IMAP_TAG_NO;
-	} else if (str_match_tok(s, S("BAD"), true)) {
+	} else if (str_match_tok(s, S("BAD"), STR_MATCH_NOCASE)) {
 		kw = S("BAD");
 		v = IMAP_TAG_BAD;
 	} else {
@@ -228,7 +228,7 @@ static void
 imap_classify(ImapClass *c)
 {
 	Str line = { c->prefix, c->prefix_len };
-	if (str_match_tok(line, S("+"), false)) {
+	if (str_match_tok(line, S("+"), 0)) {
 		c->ev |= IMAP_EV_CONT;
 		return;
 	}
@@ -237,14 +237,14 @@ imap_classify(ImapClass *c)
 		imap_tagged(c, line);
 		return;
 	}
-	if (str_match_tok(rest, S("BYE"), true)) {
+	if (str_match_tok(rest, S("BYE"), STR_MATCH_NOCASE)) {
 		c->ev |= IMAP_EV_BYE;
 		if (imap_alert(str_shave_head(rest, 3))) {
 			c->ev |= IMAP_EV_ALERT;
 		}
 		return;
 	}
-	if (str_match_tok(rest, S("PREAUTH"), true)) {
+	if (str_match_tok(rest, S("PREAUTH"), STR_MATCH_NOCASE)) {
 		c->ev |= IMAP_EV_PREAUTH;
 		if (imap_alert(str_shave_head(rest, 7))) {
 			c->ev |= IMAP_EV_ALERT;
@@ -253,9 +253,9 @@ imap_classify(ImapClass *c)
 	}
 	StrPair num = str_chop(rest, ' ');
 	if (num.found && str_is_digits(num.head)
-	    && (str_match_tok(num.tail, S("EXISTS"), true)
-	        || str_match_tok(num.tail, S("EXPUNGE"), true)
-	        || str_match_tok(num.tail, S("FETCH"), true))) {
+	    && (str_match_tok(num.tail, S("EXISTS"), STR_MATCH_NOCASE)
+	        || str_match_tok(num.tail, S("EXPUNGE"), STR_MATCH_NOCASE)
+	        || str_match_tok(num.tail, S("FETCH"), STR_MATCH_NOCASE))) {
 		c->ev |= IMAP_EV_CHANGE;
 		return;
 	}
@@ -277,12 +277,12 @@ imap_no_literal(Str line, Str tag)
 	Str rest;
 	ImapStatus st;
 	Str after;
-	if (str_match_tok(line, S("+"), false)) {
+	if (str_match_tok(line, S("+"), 0)) {
 		return true;
 	}
 	if (imap_untagged(line, &rest)) {
-		return str_match_tok(rest, S("BYE"), true)
-			|| str_match_tok(rest, S("PREAUTH"), true)
+		return str_match_tok(rest, S("BYE"), STR_MATCH_NOCASE)
+			|| str_match_tok(rest, S("PREAUTH"), STR_MATCH_NOCASE)
 			|| imap_status_of(rest, &st, &after);
 	}
 	return imap_tagged_status(line, tag, &st, &after);

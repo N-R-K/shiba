@@ -19,12 +19,8 @@ Documented exceptions, not to be "fixed" without revisiting
 
 Prefer `unsigned flags` with named bitmask constants over `bool` arguments.
 
-- [ ] `str_match_tok(Str, Str, bool nocase)` [core.c:453](../core.c#L453);
-      callers pass bare `true`/`false`: [imap.c:156](../imap.c#L156),
-      [159](../imap.c#L159), [162](../imap.c#L162), [218](../imap.c#L218),
-      [227](../imap.c#L227), [234](../imap.c#L234), [243-245](../imap.c#L243),
-      [267](../imap.c#L267), [271-272](../imap.c#L271). Inconsistent with
-      `str_match`, which already uses `STR_MATCH_*`.
+- [x] `str_match_tok` now takes `unsigned flags` (`STR_MATCH_NOCASE` or `0`)
+      like `str_match`, instead of `bool nocase`.
 - [ ] `watch_add(..., bool follow)` [watch.c:134](../watch.c#L134) and
       `os_watch_add(..., bool follow)` [core.c:183](../core.c#L183),
       [watcher_inotify.c:35](../watcher_inotify.c#L35); callers
