@@ -1,107 +1,65 @@
 ---
 name: nrk-style
-description: Use when writing or reviewing C for shiba, or when NRK-style C is requested. Apply the data-oriented C style observed in NRK's xuv and slashtmp; for shiba follow AGENTS.md and established code and tests, with NRK style first and skeeto-style as a fallback where NRK leaves a question unsettled.
+description: Use when writing, refactoring, or reviewing C in NRK style, or extending codebases with unity builds, Arena, Size, Str, Out, and minimal os_* platform seams.
 ---
 
 # NRK-style C
 
-Write straightforward, data-oriented C, as illustrated by NRK's xuv (his
-single-file C executable) and slashtmp (his C project whose INI parser and
-uscaler are referenced). uscaler is slashtmp's single-header embeddable
-media/UI library. These are observations from working code, not a formal style
-guide: follow the surrounding project when it already settles a detail. For
-shiba, follow [AGENTS.md](../../../AGENTS.md), established code and
-conventions, and tests: use C11, NRK style first, and
-[skeeto-style](../skeeto-style/SKILL.md) as the fallback where NRK leaves a
-question unsettled. NRK is xuv's author and prefers reusing its code in shiba
-where appropriate; adapt and test it for shiba. Preserve applicable
-third-party license notices and obligations.
+Straightforward, data-oriented C11 (C99 for embeddable libraries): plain structs, explicit loops, arenas, counted slices, buffered I/O, and zero abstraction bloat. Follow the surrounding project where it already settles a detail; otherwise apply these rules.
 
-## Layout and naming
+## Reference files
 
-- Indent with tabs. Put a function's return type and name on separate lines,
-  with the opening brace on its own line. Control statements use `if (x) {`
-  and `} else {`; `case` labels align with `switch`. Simple guards and loops
-  may omit braces or fit on one line when clear.
-- Use `snake_case` for functions and fields, `PascalCase` for typedefs, and
-  `UPPER_CASE` for constants and macros. Prefix library names to avoid
-  collisions (`usc_resize`, `UscImageInfo`, `USC_PIX_ARGB32`); uscaler uses
-  `usc__` for private helpers. Local abbreviations are fine when clear.
-- Keep comments direct: explain contracts, tricky cases and reasons. Use `//`
-  and `/* ... */` for ordinary comments, and `///` for API documentation.
-  Align related declarations or tables where useful, not mechanically.
+Load only what the task touches:
 
-## Data and control flow
+- **[ref/style-and-builds.md](ref/style-and-builds.md)** — Formatting examples, compiler/sanitizer flags, unity-build layouts, and single-header library packaging (`PREFIX_API`, `prefix__`). Load when setting up a build, packaging a library, or checking exact layout rules.
+- **[ref/memory-and-strings.md](ref/memory-and-strings.md)** — Base typedefs/macros, `Arena` implementation, `Size` overflow checks, and `Str`/`str_*` helpers. Load when writing allocators, parsers, or string utilities.
+- **[ref/data-structures.md](ref/data-structures.md)** — Tail-pointer linked lists, `vec_push` dynamic arrays (slices), 4-ary hash tries, and MSI hash tables. Load when adding containers or maps.
+- **[ref/io-and-platform.md](ref/io-and-platform.md)** — `Out` buffered I/O, fixed and arena-tail string builders, `os_*` seams, and CLI `OptCtx`. Load when implementing output, logging, OS wrappers, or CLI parsing.
 
-- Prefer plain structs, enums, `static` helpers, explicit loops, and small
-  functions over frameworks, generic containers or elaborate macro layers.
-  Compound literals and designated initializers are useful for simple data.
-- Use counted strings and byte spans rather than repeated NUL scanning. Make
-  ownership, mutability, length and lifetime clear; convert at external API
-  boundaries. Choose the size type per interface and match it rather than
-  mixing signed and unsigned sizes unchecked: xuv's `Str` uses a signed
-  `ptrdiff_t` size, while slashtmp's INI parser uses `size_t` and slices into
-  a mutable input buffer.
-- Do not open `Str` bytes by hand at call sites. Use the `str_` helpers
-  (`str_shave_head`, `str_chop`, `str_match_start`, `str_match_tok`,
-  `str_is_digits`, ...) so bounds and the expected shape live in one place
-  with assertions; add a helper beside them when a shape is missing. Index
-  bytes directly only in code that owns a just-checked fixed buffer, such as
-  a rolling window, and keep that loop in one helper.
-- Group ordinary allocations by lifetime with arenas when appropriate. Keep
-  scratch and persistent data distinct; bound capacities and check arithmetic
-  *before* adding or multiplying. For shiba, credentials and other secrets use
-  separate locked, bounded storage, not an ordinary arena.
-- Allocate temporary scratch from a by-value copy of the arena (`Arena scratch =
-  *a;`), which "frees" it when the copy is dropped; never allocate from the
-  original in between, or the two hand out the same bytes. Name a permanent
-  arena `a` and a scratch one `scratch`.
-- A function that uses an arena only for scratch takes it by value (`Arena
-  scratch`), which tells the caller that nothing it allocates outlives the
-  call. A function that returns arena-backed data takes `Arena *a`. Do not
-  chain arena-allocating calls, and never put two of them in one call's
-  argument list: argument evaluation order is unspecified, so one can stomp the
-  other. Use an intermediate variable.
-- Model parsers as explicit state over bounded input. The standalone INI
-  parser advances through writable input and returns a key/value, done, or
-  error result; its slices borrow the input's lifetime. Do not assume input
-  is valid, NUL-terminated, or immutable. Validate and bound untrusted input,
-  and follow shiba's existing parser hardening and fuzzing patterns.
-- Return explicit status or result values and report useful context. Use a
-  shared cleanup path whenever resources need releasing, so all exits release
-  them once. Runtime errors, malformed input, I/O failures and exhaustion need
-  real handling; assertions describe internal invariants, not validation. Some
-  reference assertions use `__builtin_unreachable`: do not rely on them for
-  safety.
-- Return several results in a small struct rather than through pointer out
-  parameters (`StrPair` is the existing example), so a call site reads as an
-  assignment. A pointer parameter is for state the function keeps working on
-  (a parser's state struct) and for arrays, not for one extra result.
-- Let code work naturally without absence branches. When an output is
-  optional, hand it a silent sink (for shiba, a zero-length memory `Out` with
-  no log level) rather than `NULL`, so the same path runs and logging is a
-  no-op; do not thread `if (x)` checks through the call sites.
-- Separate platform operations from application logic with a small interface.
-  For shiba use the existing `Out` and `os_*` platform layer, handling partial
-  I/O, interruptions and failures. Avoid introducing global state or optional
-  abstraction machinery without a need.
-- Do not use `atexit` or spend normal exit paths freeing process-lifetime
-  memory, file descriptors and similar resources the OS reclaims. If debug
-  tooling needs that cleanup, make the conscious choice explicit in a
-  `#if DEBUG` path instead of registering exit handlers.
+## Code style and comments
 
-## Verify
+- **Tabs indent, spaces align.** Use tabs for block indentation, and spaces after tabs to align struct fields, declaration columns, wrapped conditions, and tables.
+- **Always brace.** Wrap every `if`, `else`, `for`, and `while` body in `{ ... }`, including single-line guards. Use `if (cond) {` and `} else {`; put `{` on its own line when a multi-line condition wraps. Align `case` labels with `switch`.
+- **Function headers.** Put `static` (and attributes) plus the return type on the line above the function name, and `{` on the line after the parameter list.
+- **Naming.** Use `snake_case` for functions, variables, and fields; `PascalCase` for `typedef` types; `UPPER_CASE` for macros and enum constants. Namespace public library symbols (`usc_`, `Usc`, `USC_`) and private library internals (`usc__`).
+- **Pike/suckless comments.** Comment *why*, invariants, and edge cases; omit narration of what the syntax already shows. Use short, lowercase fragments in `//` or `/* ... */` locally, and `///` for public library API docs. Skip decorative banners and boilerplate docblocks.
 
-Use C11-compatible constructs and the project's build and warning settings.
-Test boundaries, overflow, empty and malformed inputs, ownership and failure
-paths; run ASan and UBSan where available, and fuzz parsers. Keep code direct
-and profile before optimizing. Packaging is project-specific: a single
-executable or an embeddable single-header library with configurable allocation
-are both valid choices; choose what the project needs rather than copying a
-reference's packaging.
+## Builds and platform surface
 
-## References
+- **Unity builds.** Compile each executable as one translation unit: either a single `.c` file or `main_<platform>.c` including the core `.c` (which includes its `.c` sub-modules). Keep internal symbols `static` with no internal headers, and keep build commands as one direct compiler invocation.
+- **Debug builds.** Enable `-Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion` and `-fsanitize=address,undefined -fsanitize-trap` so `ASSERT` (`__builtin_unreachable()`) traps in the debugger at the failing line.
+- **Minimal platform seam.** Domain-specific tools (e.g., an X11/Unix daemon) may call system APIs directly. Portable programs keep application logic free of libc I/O and `malloc`/`free` (`<stddef.h>`, `<stdint.h>`, `<stdbool.h>`, `<limits.h>` only), isolating all OS calls behind a minimal `os_*` prototype table. Spend extra thought to keep that table as small as possible instead of adding primitives on a whim—a tiny seam makes both OS ports (`main_<platform>.c`) and dummy/in-memory platforms (`main_test.c`, `main_fuzz.c`) trivial to write.
+- **Process exit.** Let the OS reclaim process-lifetime memory and descriptors on exit instead of registering `atexit` or writing teardown paths (gate leak-checker cleanup behind `#if DEBUG` if needed).
 
-- [xuv source at 2a179e0](https://codeberg.org/NRK/xuv/src/commit/2a179e0c48f1407aa15acb1f2bbf6564cc793a18/xuv.c): strings, arena, config parsing and application style. NRK prefers reusing suitable code in shiba.
-- [slashtmp INI parser at a491e1d](https://codeberg.org/NRK/slashtmp/src/commit/a491e1d40562d7ddf8459eec67c0aaf860182140/parsers/ini.c): stateful slice-based parser, example and fuzz target. The repository defaults to MPL-2.0; preserve its license and meet its requirements if incorporating it.
-- [uscaler at a491e1d](https://codeberg.org/NRK/slashtmp/src/commit/a491e1d40562d7ddf8459eec67c0aaf860182140/media/uscaler/uscaler.h): library names, explicit allocation and cleanup. This file carries its own Unlicense dedication.
+## Memory, sizes, and strings
+
+- **Signed sizes.** Use `Size` (`ptrdiff_t`) for lengths, counts, capacities, and indices. Reserve unsigned types (`u32`, `u64`, `uintptr_t`) for hashing, bitmasks, alignment math, and external ABIs.
+- **Arenas.** Obtain memory blocks once at startup and bump-allocate with `arena_item`, `arena_array`, and `arena_array_zero`. Design structs so `{0}` is a valid empty state.
+  - Pass `Arena *a` when allocations must outlive the call.
+  - Pass `Arena scratch` by value for temporary work discarded on return; inside loops, take a fresh copy per iteration (`Arena tmp = scratch;`).
+  - Handle OOM non-locally (`os_exit` / `abort`) or via explicit per-record capacity checks; callers check allocations only at those boundaries.
+- **Sized strings.** Represent text as `Str { u8 *s; Size len; }` with `S("...")` and `SC("...")` literals. Convert NUL-terminated C strings (`str_from_cstr` / `str_to_cstr`) only at OS/library boundaries.
+- **Value returns.** Return multi-value splits and parse results in small structs (`StrPair { head, tail, found }`, `{ val, ok }`) rather than pointer out-parameters; reserve pointer parameters for mutable state or arrays.
+- **Flags over `bool` arguments.** Prefer `unsigned flags` with named bitmask constants (`f(STR_MATCH_NOCASE | STR_MATCH_TRIM)`, `arena_alloc(..., AZERO)`) over boolean arguments (`f(true)`). Call sites become self-documenting, and multiple independent tunings compose through one parameter—making functions deeper without signature churn.
+- **Make the empty case work naturally.** Structure data so the normal path handles empty/disabled states without repeated `if (x != NULL)` guards—e.g. initialize optional pointers to a static zeroed/dummy struct whose fields are safe no-ops (`0`), pass a silent `Out` sink instead of `NULL`, or represent empty slices with `len = 0` so loops execute zero times.
+
+## Data structures
+
+- **Linked lists:** use for long-lived sequential data that is iterated linearly without `O(1)` random access—pointer-stable nodes never move or leave reallocation holes in arenas. Build LIFO with `head` (`n->next = head; head = n;`), or insertion-order FIFO with `Node **tail = &head`.
+- **Temporary dynamic arrays (slices):** use `{ T *data; Size len, cap; }` with `vec_push` in a temporary/scratch arena; interleaved allocations are fine there (long-lived arenas would keep dead holes on reallocation).
+- **Hash tries:** use a 4-ary trie (`child[4]`, shifted 2 bits per level) for long-lived maps or sets—`NULL` is empty, nodes are pointer-stable and never resize (plays cleanly with arenas), and it embeds directly into domain structs. Combine `child[4]` with a `next` list pointer when you need both map lookup and linear/ordered iteration.
+- **MSI hash tables:** use a fixed power-of-two Mask-Step-Index table (up to ~80% load) when capacity is bounded or when indexing an existing dense array or list.
+
+## Buffered I/O (`Out`)
+
+- Stream output and integer formatting through `Out` (`out_str`, `out_strv`, `out_i64`, `out_flush`) with a sticky `err` field checked once on flush/exit; skip `printf`-style format strings.
+- Use `Out` memory sinks as string builders: `out_mem_create(buf, cap)` + `out_mem_finalize` for bounded buffers, or an arena-tail `Out` when final size is unknown.
+- Pass a silent sink (`fd = -2` or `lvl = 0`) for optional logging instead of `NULL` checks at call sites.
+
+## Common pitfalls to avoid
+
+- **Integer overflows:** validate bounds with subtraction or division *before* arithmetic (`a <= PTRDIFF_MAX - b`, `cnt <= avail / size`) and compare integers rather than wrapping pointers (`p + n > end` is UB).
+- **Arena stomping:** finish using any `Arena scratch = *a;` copy before allocating from `*a`, and bind each `Arena *`-allocating call to its own statement instead of putting two in one expression or argument list (evaluation order is unspecified). Interleaved allocations also prevent `str_cat` from extending in place.
+- **Needless string concatenation:** stream parts directly to an `Out` via `out_strv` / `out_str` / `out_i64` instead of concatenating temporary strings just to log or print them.
+- **Direct string indexing:** operate on `Str` via `str_*` helpers (`str_shave_head`, `str_chop`, `str_match_start`, `str_index`, ...) rather than indexing `s.s[i]` or offsetting `s.s += n` inline at call sites; write a new `str_*` helper when a shape is missing so bounds `ASSERT`s and `NULL + 0` guards live in one place.
+- **Unsafe invariants and NULLs:** use `ASSERT` (`__builtin_unreachable()`) strictly for internal invariants (validate untrusted input and I/O errors with explicit error returns), and guard zero-length `memcpy`/`memcmp` and `NULL + 0` pointer arithmetic explicitly.
