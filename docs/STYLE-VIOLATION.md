@@ -46,12 +46,11 @@ Prefer `unsigned flags` with named bitmask constants over `bool` arguments.
 Return multi-value splits and parse results in small structs rather than
 pointer out-parameters.
 
-- [ ] `imap_marker(Str t, u64 *count)` [imap.c:113](../imap.c#L113) returns magic
-      `int` 0/1/2 and writes `*count`; consider a small enum plus a struct.
-      Call [imap.c:318](../imap.c#L318).
-- [ ] `watch_path(..., Str *out, bool *overflow)` [watch.c:71](../watch.c#L71)
-      and the `bool *overflow` threading through the watch functions;
-      investigate whether this is mutable state or a value return.
+- [x] `imap_marker` now returns an `ImapMarker` value struct (`ImapMarkerKind`
+      plus `count`) instead of a magic `int` and a `u64 *count` out-param.
+- [x] `watch_path` now returns a `WatchPath` value struct (`Str path` plus
+      `bool ok`); the pool-overflow flag is scan state on `Watch`
+      (`w->overflow`) rather than a `bool *` threaded through the walk.
 
 ## Direct `Str` indexing at call sites
 
@@ -72,11 +71,9 @@ Operate on `Str` via `str_*` helpers; direct `s.s[i]` belongs inside `core.c`.
 
 ## Unbraced single-line bodies
 
-Always brace `if`/`for`/`while` bodies.
-
-- [ ] [core.c:622](../core.c#L622), [752](../core.c#L752), [846](../core.c#L846)
-- [ ] [main_posix.c:121](../main_posix.c#L121), [122](../main_posix.c#L122),
-      [137](../main_posix.c#L137), [138](../main_posix.c#L138)
+Accepted as-is (2026-11-30): these compact single-line bodies are intentionally
+left unbraced and are not to be "fixed". The occurrences in `core.c` and
+`main_posix.c` stay as they are.
 
 ## Libc allocation in test entry points
 

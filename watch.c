@@ -24,7 +24,7 @@ typedef struct Watch {
 	WatchSlot slots[MAX_WATCH];
 	u8 paths[WATCH_PATH_POOL];
 	Size pool, n, nmaildirs, cap;
-	bool degraded, retry, pool_rebuilt;
+	bool degraded, retry, pool_rebuilt, overflow;
 } Watch;
 
 static void
@@ -34,6 +34,7 @@ watch_init(Watch *w, Out *eout, Str root, bool *dirty)
 	w->fd = w->rootfd = -1;
 	w->root = root;
 	w->dirty = dirty;
+	w->overflow = false;
 	w->cap = MAX_WATCH;
 	for (Size i = 0; i < MAX_WATCH; ++i) {
 		w->slots[i].wd = -1;
@@ -65,19 +66,25 @@ watch_log_info(Watch *w)
 		w->degraded ? S("yes") : S("no"));
 }
 
+typedef struct {
+	Str  path;
+	bool ok;
+} WatchPath;
+
 // Build a NUL terminated path in the pool's free tail; the returned length
 // excludes the NUL. On overflow the tail is left untouched and reused.
-static bool
-watch_path(Watch *w, Str dir, Str name, Str *out, bool *overflow)
+static WatchPath
+watch_path(Watch *w, Str dir, Str name)
 {
+	WatchPath ret = {0};
 	if (w->pool >= WATCH_PATH_POOL) {
 		w->degraded = true;
 		if (!w->pool_rebuilt) {
 			log(w->eout, LOG_WARN, S("local watcher: path does not fit the pool: `"),
 				dir, S("`"));
 		}
-		*overflow = true;
-		return false;
+		w->overflow = true;
+		return ret;
 	}
 	Out mem = out_mem_create(w->paths + w->pool, WATCH_PATH_POOL - w->pool);
 	out_str(&mem, dir);
@@ -93,12 +100,13 @@ watch_path(Watch *w, Str dir, Str name, Str *out, bool *overflow)
 			log(w->eout, LOG_WARN, S("local watcher: path does not fit the pool: `"),
 				dir, S("`"));
 		}
-		*overflow = true;
-		return false;
+		w->overflow = true;
+		return ret;
 	}
 	w->pool += path.len + 1;
-	*out = path;
-	return true;
+	ret.path = path;
+	ret.ok = true;
+	return ret;
 }
 
 static Str
@@ -211,9 +219,9 @@ watch_is_dir(int fd, Str name)
 }
 
 static bool
-watch_maildir(Watch *w, int fd, Str path, bool report, bool *overflow)
+watch_maildir(Watch *w, int fd, Str path, bool report)
 {
-	if (*overflow) {
+	if (w->overflow) {
 		return false;
 	}
 	Size slot = watch_slot_find_path(w, path);
@@ -224,15 +232,21 @@ watch_maildir(Watch *w, int fd, Str path, bool report, bool *overflow)
 	}
 	w->slots[slot].maildir = true;
 	++w->nmaildirs;
-	Str entry;
-	if (watch_path(w, path, S("new"), &entry, overflow)) {
-		watch_add(w, entry, WATCH_ENTRY, false);
+	WatchPath p = watch_path(w, path, S("new"));
+	if (p.ok) {
+		watch_add(w, p.path, WATCH_ENTRY, false);
 	}
-	if (!*overflow && watch_path(w, path, S("cur"), &entry, overflow)) {
-		watch_add(w, entry, WATCH_ENTRY, false);
+	if (!w->overflow) {
+		p = watch_path(w, path, S("cur"));
+		if (p.ok) {
+			watch_add(w, p.path, WATCH_ENTRY, false);
+		}
 	}
-	if (!*overflow && watch_path(w, path, S("tmp"), &entry, overflow)) {
-		watch_remove_subtree(w, entry);
+	if (!w->overflow) {
+		p = watch_path(w, path, S("tmp"));
+		if (p.ok) {
+			watch_remove_subtree(w, p.path);
+		}
 	}
 	if (report) {
 		*w->dirty = true;
@@ -243,12 +257,12 @@ watch_maildir(Watch *w, int fd, Str path, bool report, bool *overflow)
 // `fd` is already watched. Detect a Maildir before reading entries, then walk
 // the other real subdirectories; a Maildir's new/, cur/ and tmp/ are special.
 static void
-watch_walk(Watch *w, int fd, Str path, bool report, bool *overflow)
+watch_walk(Watch *w, int fd, Str path, bool report)
 {
-	if (*overflow) {
+	if (w->overflow) {
 		return;
 	}
-	watch_maildir(w, fd, path, report, overflow);
+	watch_maildir(w, fd, path, report);
 	Size slot = watch_slot_find_path(w, path);
 	bool maildir = slot != MAX_WATCH && w->slots[slot].maildir;
 	int dfd = dup(fd);
@@ -295,13 +309,12 @@ watch_walk(Watch *w, int fd, Str path, bool report, bool *overflow)
 			w->degraded = true;
 			continue;
 		}
-		Str child;
-		if (watch_path(w, path, name, &child, overflow) &&
-		    watch_add(w, child, WATCH_GENERIC, false)) {
-			watch_walk(w, cfd, child, report, overflow);
+		WatchPath child = watch_path(w, path, name);
+		if (child.ok && watch_add(w, child.path, WATCH_GENERIC, false)) {
+			watch_walk(w, cfd, child.path, report);
 		}
 		close(cfd);
-		if (*overflow) {
+		if (w->overflow) {
 			break;
 		}
 	}
@@ -311,21 +324,22 @@ watch_walk(Watch *w, int fd, Str path, bool report, bool *overflow)
 // Reset and walk from the root descriptor. False means the root could not be
 // opened; the watcher stays degraded and retries on a safety-net tick.
 static bool
-watch_scan(Watch *w, bool report, bool *overflow)
+watch_scan(Watch *w, bool report)
 {
+	w->overflow = false;
 	for (Size i = 0; i < MAX_WATCH; ++i) {
 		w->slots[i] = (WatchSlot){ .wd = -1 };
 	}
 	w->n = w->nmaildirs = w->pool = 0;
-	Str rootpath;
-	if (!watch_path(w, S(""), w->root, &rootpath, overflow)) {
+	WatchPath root = watch_path(w, S(""), w->root);
+	if (!root.ok) {
 		return false;
 	}
 	if (w->rootfd >= 0) {
 		close(w->rootfd);
 		w->rootfd = -1;
 	}
-	w->rootfd = open((char *)rootpath.s, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	w->rootfd = open((char *)root.path.s, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	struct stat st;
 	if (w->rootfd < 0 || fstat(w->rootfd, &st) != 0 || !S_ISDIR(st.st_mode)) {
 		int err = errno;
@@ -342,8 +356,8 @@ watch_scan(Watch *w, bool report, bool *overflow)
 		*w->dirty = true;
 		return false;
 	}
-	watch_add(w, rootpath, WATCH_GENERIC, true);
-	watch_walk(w, w->rootfd, rootpath, report, overflow);
+	watch_add(w, root.path, WATCH_GENERIC, true);
+	watch_walk(w, w->rootfd, root.path, report);
 	return true;
 }
 
@@ -366,8 +380,7 @@ watch_rebuild(Watch *w, Str reason)
 		w->degraded = true;
 		w->retry = true;
 	}
-	bool overflow = false;
-	watch_scan(w, false, &overflow);
+	watch_scan(w, false);
 	*w->dirty = true;
 	watch_log_info(w);
 }
@@ -390,24 +403,23 @@ watch_start(Watch *w)
 		watch_log_info(w);
 		return;
 	}
-	bool overflow = false;
 	bool was_rebuilt = w->pool_rebuilt;
-	watch_scan(w, false, &overflow);
-	if (overflow && !was_rebuilt) {
+	watch_scan(w, false);
+	if (w->overflow && !was_rebuilt) {
 		watch_rebuild(w, S("the path pool filled"));
 	}
 	watch_log_info(w);
 }
 
 static void
-watch_rescan(Watch *w, WatchSlot *slot, Str name, bool *overflow)
+watch_rescan(Watch *w, WatchSlot *slot, Str name)
 {
 	if (slot->maildir && str_eq(name, S("tmp"))) {
 		return;
 	}
 	Str parent = watch_slot_path(w, slot);
-	Str child;
-	if (!watch_path(w, parent, name, &child, overflow)) {
+	WatchPath child = watch_path(w, parent, name);
+	if (!child.ok) {
 		return;
 	}
 	int pfd = open((char *)parent.s, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -424,17 +436,17 @@ watch_rescan(Watch *w, WatchSlot *slot, Str name, bool *overflow)
 		int err = errno;
 		close(pfd);
 		if (!w->degraded) {
-			log(w->eout, LOG_WARN, S("local watcher: cannot open `"), child,
+			log(w->eout, LOG_WARN, S("local watcher: cannot open `"), child.path,
 				S("`: "), watch_errno(err));
 		}
 		return; // a symlink or a directory that vanished before the rescan
 	}
-	log(w->eout, LOG_DEBUG, S("local watcher: rescanning `"), child, S("`"));
-	if (watch_add(w, child, WATCH_GENERIC, false)) {
-		watch_walk(w, cfd, child, true, overflow);
+	log(w->eout, LOG_DEBUG, S("local watcher: rescanning `"), child.path, S("`"));
+	if (watch_add(w, child.path, WATCH_GENERIC, false)) {
+		watch_walk(w, cfd, child.path, true);
 	}
 	close(cfd);
-	watch_maildir(w, pfd, parent, true, overflow);
+	watch_maildir(w, pfd, parent, true);
 	close(pfd);
 }
 
@@ -445,7 +457,8 @@ watch_drain(Watch *w)
 		return;
 	}
 	OsWatchEvent evs[1024];
-	bool rebuild = false, overflow = false;
+	bool rebuild = false;
+	w->overflow = false;
 	bool was_rebuilt = w->pool_rebuilt;
 	Str reason = {0};
 	for (;;) {
@@ -513,7 +526,7 @@ watch_drain(Watch *w)
 				}
 			} else if (ev->dir && ev->name.len > 0 &&
 			           (ev->op == OS_WATCH_CREATE || ev->op == OS_WATCH_MOVE_IN)) {
-				watch_rescan(w, slot, ev->name, &overflow);
+				watch_rescan(w, slot, ev->name);
 			}
 		}
 		if (rebuild) {
@@ -522,7 +535,7 @@ watch_drain(Watch *w)
 	}
 	if (rebuild) {
 		watch_rebuild(w, reason);
-	} else if (overflow && !was_rebuilt) {
+	} else if (w->overflow && !was_rebuilt) {
 		watch_rebuild(w, S("the path pool filled"));
 	}
 }
@@ -547,10 +560,9 @@ watch_tick(Watch *w)
 			return;
 		}
 	}
-	bool overflow = false;
 	bool was_rebuilt = w->pool_rebuilt;
-	bool ok = watch_scan(w, false, &overflow);
-	if (overflow && !was_rebuilt) {
+	bool ok = watch_scan(w, false);
+	if (w->overflow && !was_rebuilt) {
 		watch_rebuild(w, S("the path pool filled"));
 	}
 	if (!ok) {

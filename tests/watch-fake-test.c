@@ -437,27 +437,26 @@ test_pool_exact_fit(void)
 	Watch *p = malloc(sizeof *p);
 	ASSERT(p != NULL);
 	watch_init(p, &memout, S(""), &dirty);
-	Str got = {0};
-	bool overflow = false;
+	WatchPath got = {0};
 
 	p->pool = WATCH_PATH_POOL - 7; // 6 bytes plus the terminator
-	check(watch_path(p, S(""), S("abcdef"), &got, &overflow),
-		"an exact fit succeeds");
-	check(got.len == 6 && got.s[6] == 0 && p->pool == WATCH_PATH_POOL,
+	got = watch_path(p, S(""), S("abcdef"));
+	check(got.ok, "an exact fit succeeds");
+	check(got.path.len == 6 && got.path.s[6] == 0 && p->pool == WATCH_PATH_POOL,
 		"the NUL lands at the pool's last byte");
 
 	p->pool = WATCH_PATH_POOL - 6;
-	overflow = false;
-	check(!watch_path(p, S(""), S("abcdef"), &got, &overflow),
-		"one byte short fails");
-	check(overflow && p->pool == WATCH_PATH_POOL - 6,
+	p->overflow = false;
+	got = watch_path(p, S(""), S("abcdef"));
+	check(!got.ok, "one byte short fails");
+	check(p->overflow && p->pool == WATCH_PATH_POOL - 6,
 		"the failed path leaves the tail reusable");
 
-	overflow = false;
+	p->overflow = false;
 	p->pool = WATCH_PATH_POOL - 7;
-	check(watch_path(p, S(""), S("abcdef"), &got, &overflow),
-		"the tail is reusable after a failure");
-	check(got.s[6] == 0, "the reused tail is still NUL terminated");
+	got = watch_path(p, S(""), S("abcdef"));
+	check(got.ok, "the tail is reusable after a failure");
+	check(got.path.s[6] == 0, "the reused tail is still NUL terminated");
 	free(p);
 }
 
@@ -473,14 +472,11 @@ test_pool_exhaustion(void)
 
 	// Deterministic equivalent of a scan of many long paths: fill the pool with
 	// them, then let a rescan need one more. Real inotify cannot do this cheaply.
-	Str filler = {0};
-	bool overflow = false;
 	while (WATCH_PATH_POOL - w->pool > 80) {
-		watch_path(w, S(""), S("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
-			&filler, &overflow);
+		watch_path(w, S(""), S("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
 	}
 	while (WATCH_PATH_POOL - w->pool > 16) {
-		watch_path(w, S(""), S("0123456789"), &filler, &overflow);
+		watch_path(w, S(""), S("0123456789"));
 	}
 	check(w->pool >= WATCH_PATH_POOL - 27, "the path pool is full");
 	dirty = false;
@@ -541,8 +537,7 @@ test_maildir_tmp_recreated(void)
 	Size idx = find_idx(str_from_cstr(root));
 	check(idx != MAX_WATCH && w->slots[idx].maildir, "the root is a Maildir");
 	Size before = (Size)w->n;
-	bool overflow = false;
-	watch_rescan(w, &w->slots[idx], S("tmp"), &overflow);
+	watch_rescan(w, &w->slots[idx], S("tmp"));
 	check((Size)w->n == before, "a Maildir's recreated tmp is not watched");
 	teardown();
 }

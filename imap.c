@@ -106,14 +106,25 @@ imap_cand(ImapClass *c, u8 ch)
 	c->lit_state = 0;
 }
 
-// 0: not a marker. 1: a marker, count set. 2: a marker whose count cannot fit
-// INT32_MAX. Only the exact tail of a line is ever considered. `~` before `{`
-// needs no case: the `{` is what is found, and the `~` stays as text.
-static int
-imap_marker(Str t, u64 *count)
+typedef enum {
+	IMAP_MARKER_NONE,
+	IMAP_MARKER_OK,
+	IMAP_MARKER_OVERFLOW,
+} ImapMarkerKind;
+
+typedef struct {
+	ImapMarkerKind kind;
+	u64            count;
+} ImapMarker;
+
+// Only the exact tail of a line is ever considered. `~` before `{` needs no
+// case: the `{` is what is found, and the `~` stays as text.
+static ImapMarker
+imap_marker(Str t)
 {
+	ImapMarker m = { IMAP_MARKER_NONE, 0 };
 	if (t.len < 3 || !str_match(t, S("}"), STR_MATCH_SUFFIX)) {
-		return 0;
+		return m;
 	}
 	Str inner = str_shave_tail(t, 1);
 	if (str_match(inner, S("+"), STR_MATCH_SUFFIX)) {
@@ -121,14 +132,16 @@ imap_marker(Str t, u64 *count)
 	}
 	StrPair p = str_rchop(inner, '{');
 	if (!p.found || !str_is_digits(p.tail)) {
-		return 0;
+		return m;
 	}
 	I64Read r = str_to_i64(p.tail);
 	if (!r.ok) {
-		return 2;
+		m.kind = IMAP_MARKER_OVERFLOW;
+		return m;
 	}
-	*count = (u64)r.n;
-	return r.n > INT32_MAX ? 2 : 1;
+	m.count = (u64)r.n;
+	m.kind = r.n > INT32_MAX ? IMAP_MARKER_OVERFLOW : IMAP_MARKER_OK;
+	return m;
 }
 
 // A status or PREAUTH token may be followed by a response code; [ALERT] is the
@@ -314,23 +327,22 @@ imap_class_next(ImapClass *c)
 					c->err = S("literal count exceeds INT32_MAX");
 					return false;
 				}
-				u64 count = 0;
-				int m = imap_marker((Str){ c->tail, c->tail_len }, &count);
+				ImapMarker m = imap_marker((Str){ c->tail, c->tail_len });
 				c->lit_state = 0;
-				if (m == 2) {
+				if (m.kind == IMAP_MARKER_OVERFLOW) {
 					c->err = S("literal count exceeds INT32_MAX");
 					return false;
 				}
-				if (m == 1) {
+				if (m.kind == IMAP_MARKER_OK) {
 					c->tail_len = 0;
-					if (count > 64 * 1024) {
+					if (m.count > 64 * 1024) {
 						c->big_lit = true;
 					}
-					if (count == 0) {
+					if (m.count == 0) {
 						continue; // zero-length literal: same line goes on
 					}
 					c->state = IMAP_LITERAL;
-					c->lit_left = (i64)count;
+					c->lit_left = (i64)m.count;
 					continue;
 				}
 				// the shape closed but is not a well formed marker (e.g. two

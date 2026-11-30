@@ -329,9 +329,9 @@ test_literals(void)
 	case_one(S("* 1 FETCH {0000000000000}\r\n* BYE\r\n"), t,
 		IMAP_EV_CHANGE, IMAP_TAG_OK);
 	{
-		u64 count = 0;
-		CHECK(imap_marker(S("{00000000000000000000}"), &count) == 1);
-		CHECK(count == 0);
+		ImapMarker m = imap_marker(S("{00000000000000000000}"));
+		CHECK(m.kind == IMAP_MARKER_OK);
+		CHECK(m.count == 0);
 	}
 }
 
