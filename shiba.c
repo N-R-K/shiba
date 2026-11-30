@@ -47,7 +47,7 @@ log_lvl_apply(Out *eout, Str list)
 		list = res.tail;
 
 		LogLVL bit = 0;
-		bool negate = str_match_start(name, S("-"), false);
+		bool negate = str_match(name, S("-"), STR_MATCH_PREFIX);
 		name = str_shave_head(name, negate);
 		if (name.len == 0) {
 			return cli_error(eout, S("log lvl cannot be empty"));
@@ -120,7 +120,7 @@ lock_dir_resolve(Arena *a, AppCtx *ctx, Str cli, Str cfg)
 		return home_expand(a, ctx, cfg);
 	}
 	Str tmp = ctx->env.TMPDIR;
-	if (!str_match_start(tmp, S("/"), false)) {
+	if (!str_match(tmp, S("/"), STR_MATCH_PREFIX)) {
 		return (HomeExpand){ .path = S("/tmp/shiba"), .ok = true };
 	}
 	return (HomeExpand){ .path = str_cat(a, tmp, S("/shiba")), .ok = true };
@@ -929,7 +929,7 @@ shiba_run(AppCtx *ctx, Str *args, Size nargs)
 			S("`: $HOME is unset or not absolute"));
 	}
 	Str ldir = hd.path;
-	if (!str_match_start(ldir, S("/"), false)) {
+	if (!str_match(ldir, S("/"), STR_MATCH_PREFIX)) {
 		return cli_error(eout, S("lock dir `"), ldir, S("` must be absolute"));
 	}
 	Str lpath = lock_path(&scratch, ldir, cfg.tgt.mbsync_channel);

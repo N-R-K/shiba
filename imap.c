@@ -112,11 +112,11 @@ imap_cand(ImapClass *c, u8 ch)
 static int
 imap_marker(Str t, u64 *count)
 {
-	if (t.len < 3 || !str_match_end(t, S("}"))) {
+	if (t.len < 3 || !str_match(t, S("}"), STR_MATCH_SUFFIX)) {
 		return 0;
 	}
 	Str inner = str_shave_tail(t, 1);
-	if (str_match_end(inner, S("+"))) {
+	if (str_match(inner, S("+"), STR_MATCH_SUFFIX)) {
 		inner = str_shave_tail(inner, 1);
 	}
 	StrPair p = str_rchop(inner, '{');
@@ -136,16 +136,16 @@ imap_marker(Str t, u64 *count)
 static bool
 imap_alert(Str after)
 {
-	return str_match_start(after, S(" [ALERT]"), true);
+	return str_match(after, S(" [ALERT]"), STR_MATCH_PREFIX | STR_MATCH_NOCASE);
 }
 
 // A temporary code means the caller should retry, not give up on the mailbox.
 static bool
 imap_temp(Str after)
 {
-	return str_match_start(after, S(" [UNAVAILABLE]"), true)
-		|| str_match_start(after, S(" [LIMIT]"), true)
-		|| str_match_start(after, S(" [SERVERBUG]"), true);
+	return str_match(after, S(" [UNAVAILABLE]"), STR_MATCH_PREFIX | STR_MATCH_NOCASE)
+		|| str_match(after, S(" [LIMIT]"), STR_MATCH_PREFIX | STR_MATCH_NOCASE)
+		|| str_match(after, S(" [SERVERBUG]"), STR_MATCH_PREFIX | STR_MATCH_NOCASE);
 }
 
 static bool
@@ -173,11 +173,11 @@ imap_status_of(Str s, ImapStatus *st, Str *after)
 static bool
 imap_tagged_status(Str line, Str tag, ImapStatus *st, Str *after)
 {
-	if (tag.len <= 0 || !str_match_start(line, tag, true)) {
+	if (tag.len <= 0 || !str_match(line, tag, STR_MATCH_PREFIX | STR_MATCH_NOCASE)) {
 		return false;
 	}
 	Str rest = str_shave_head(line, tag.len);
-	if (!str_match_start(rest, S(" "), false)) {
+	if (!str_match(rest, S(" "), STR_MATCH_PREFIX)) {
 		return false;
 	}
 	return imap_status_of(str_shave_head(rest, 1), st, after);
@@ -186,7 +186,7 @@ imap_tagged_status(Str line, Str tag, ImapStatus *st, Str *after)
 static bool
 imap_untagged(Str line, Str *rest)
 {
-	if (!str_match_start(line, S("* "), false)) {
+	if (!str_match(line, S("* "), STR_MATCH_PREFIX)) {
 		return false;
 	}
 	*rest = str_shave_head(line, 2);

@@ -117,7 +117,7 @@ static bool
 contains(Str hay, Str needle)
 {
 	for (Size i = 0; i + needle.len <= hay.len; ++i) {
-		if (str_match_start(str_shave_head(hay, i), needle, false)) {
+		if (str_match(str_shave_head(hay, i), needle, STR_MATCH_PREFIX)) {
 			return true;
 		}
 	}

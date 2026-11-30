@@ -195,7 +195,7 @@ watch_remove_subtree(Watch *w, Str prefix)
 			continue;
 		}
 		Str path = watch_slot_path(w, s);
-		if (str_match_start(path, prefix, false) &&
+		if (str_match(path, prefix, STR_MATCH_PREFIX) &&
 		    (path.len == prefix.len || path.s[prefix.len] == '/')) {
 			watch_remove(w, i);
 		}

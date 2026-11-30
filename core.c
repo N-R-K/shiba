@@ -220,8 +220,13 @@ typedef struct {
 
 // The shared string helpers are defined below with the rest of `Str`; declare
 // them here so the path expander can live next to the context it reads.
+enum {
+	STR_MATCH_NOCASE = 1 << 0,
+	STR_MATCH_PREFIX = 1 << 1,
+	STR_MATCH_SUFFIX = 1 << 2,
+};
 static Str str_shave_head(Str, Size);
-static bool str_match_start(Str, Str, bool);
+static bool str_match(Str, Str, unsigned);
 static Str str_cat(Arena *, Str, Str);
 
 // A leading `~/` is $HOME, as in a shell; $HOME must be absolute when used.
@@ -232,11 +237,11 @@ typedef struct {
 static HomeExpand
 home_expand(Arena *a, AppCtx *ctx, Str path)
 {
-	if (!str_match_start(path, S("~/"), false)) {
+	if (!str_match(path, S("~/"), STR_MATCH_PREFIX)) {
 		return (HomeExpand){ .path = path, .ok = true };
 	}
 	Str home = ctx->env.HOME;
-	if (!str_match_start(home, S("/"), false)) {
+	if (!str_match(home, S("/"), STR_MATCH_PREFIX)) {
 		return (HomeExpand){ .path = path, .ok = false };
 	}
 	return (HomeExpand){ .path = str_cat(a, home, str_shave_head(path, 1)),
@@ -426,13 +431,20 @@ str_cmp(Str a, Str b)
 }
 
 static bool
-str_match_start(Str s, Str match, bool nocase)
+str_match(Str s, Str match, unsigned flags)
 {
-	if (s.len < match.len) {
-		return false;
+	ASSERT((flags & ~(STR_MATCH_NOCASE | STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) == 0);
+	ASSERT((flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) != (STR_MATCH_PREFIX | STR_MATCH_SUFFIX));
+	Str slice = s;
+	if (flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) {
+		if (s.len < match.len) {
+			return false;
+		}
+		slice = (flags & STR_MATCH_PREFIX)
+			? str_grab_head(s, match.len)
+			: str_grab_tail(s, match.len);
 	}
-	Str prefix = str_grab_head(s, match.len);
-	return (nocase ? str_nocase_eq : str_eq)(match, prefix);
+	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
 }
 
 // True when s starts with match (case per nocase) and that token ends there:
@@ -441,20 +453,12 @@ static bool
 str_match_tok(Str s, Str match, bool nocase)
 {
 	ASSERT(match.len > 0);
-	if (!str_match_start(s, match, nocase)) {
+	unsigned flags = STR_MATCH_PREFIX | (nocase ? STR_MATCH_NOCASE : 0);
+	if (!str_match(s, match, flags)) {
 		return false;
 	}
 	Str rest = str_shave_head(s, match.len);
-	return rest.len == 0 || str_match_start(rest, S(" "), false);
-}
-
-static bool
-str_match_end(Str s, Str match)
-{
-	if (s.len < match.len) {
-		return false;
-	}
-	return str_eq(match, str_grab_tail(s, match.len));
+	return rest.len == 0 || str_match(rest, S(" "), STR_MATCH_PREFIX);
 }
 
 static Size
@@ -904,12 +908,12 @@ opt_next(OptCtx *opt)
 		++opt->args; --opt->nargs;
 		if (str_eq(flag, S("--"))) { // stop
 			return 0; // consumes "--"
-		} else if (str_match_start(flag, S("--"), false) && flag.len > 2) {
+		} else if (str_match(flag, S("--"), STR_MATCH_PREFIX) && flag.len > 2) {
 			StrPair c = str_chop(flag, '=');
 			opt->flag = c.head;
 			opt->arg  = c.found ? c.tail : (Str){0};
 			return 1;
-		} else if (str_match_start(flag, S("-"), false) && flag.len > 1) {
+		} else if (str_match(flag, S("-"), STR_MATCH_PREFIX) && flag.len > 1) {
 			opt->cur = str_shave_head(flag, 1);
 			goto shortopt;
 		} else { // non flag, stop
@@ -936,7 +940,7 @@ opt_arg(OptCtx *opt, Str *out)
 			return 1;
 		}
 	} else {
-		ASSERT(str_match_start(opt->flag, S("--"), false));
+		ASSERT(str_match(opt->flag, S("--"), STR_MATCH_PREFIX));
 		if (opt->arg.s != NULL) {
 			*out = opt->arg;
 			opt->arg = (Str){0};
@@ -960,7 +964,7 @@ opt(OptCtx *opt, u8 sopt, Str lopt)
 	if (opt->flag.len == 2) {
 		match = sopt && opt->flag.s[1] == sopt;
 	} else {
-		ASSERT(str_match_start(opt->flag, S("--"), false));
+		ASSERT(str_match(opt->flag, S("--"), STR_MATCH_PREFIX));
 		match = str_eq(str_shave_head(opt->flag, 2), lopt);
 	}
 	if (match) {

@@ -337,8 +337,8 @@ cfg_has_non_ascii(Str s)
 static bool
 cfg_path_ok(Str s)
 {
-	return str_match_start(s, S("/"), false) ||
-	       str_match_start(s, S("~/"), false);
+	return str_match(s, S("/"), STR_MATCH_PREFIX) ||
+	       str_match(s, S("~/"), STR_MATCH_PREFIX);
 }
 
 static CfgLoad
@@ -364,7 +364,7 @@ cfg_load(Arena *a, Out *eout, Str path, Str text, Str want)
 			Str sec = in.section;
 			if (str_nocase_eq(sec, S("general"))) {
 				cur = &gen;
-			} else if (str_match_start(sec, S("target:"), true)) {
+			} else if (str_match(sec, S("target:"), STR_MATCH_PREFIX | STR_MATCH_NOCASE)) {
 				// everything after `target:` is an exact name, since mbsync
 				// looks a channel up with strcmp
 				Str name = str_shave_head(sec, SIZEOF("target:") - 1);

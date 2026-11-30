@@ -91,7 +91,7 @@ fuzz_one(const u8 *data, size_t size)
 			break;
 		}
 		if (t == CFG_INI_SEC && found.s == NULL &&
-		    str_match_start(in.section, S("target:"), true) &&
+		    str_match(in.section, S("target:"), STR_MATCH_PREFIX | STR_MATCH_NOCASE) &&
 		    in.section.len > SIZEOF("target:") - 1) {
 			found = str_shave_head(in.section, SIZEOF("target:") - 1);
 		}

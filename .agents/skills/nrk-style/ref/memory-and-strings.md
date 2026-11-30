@@ -201,13 +201,50 @@ str_eq(Str a, Str b)
 	return true;
 }
 
-static bool
-str_match_start(Str s, Str match)
+static u8
+ascii_tolower(u8 ch)
 {
-	if (s.len < match.len) {
+	if (ch >= 'A' && ch <= 'Z') {
+		return (u8)('a' + (ch - 'A'));
+	}
+	return ch;
+}
+
+static bool
+str_nocase_eq(Str a, Str b)
+{
+	if (a.len != b.len) {
 		return false;
 	}
-	return str_eq(str_grab_head(s, match.len), match);
+	for (Size i = 0; i < a.len; ++i) {
+		if (ascii_tolower(a.s[i]) != ascii_tolower(b.s[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+enum {
+	STR_MATCH_NOCASE = 1 << 0,
+	STR_MATCH_PREFIX = 1 << 1,
+	STR_MATCH_SUFFIX = 1 << 2,
+};
+
+static bool
+str_match(Str s, Str match, unsigned flags)
+{
+	ASSERT((flags & ~(STR_MATCH_NOCASE | STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) == 0);
+	ASSERT((flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) != (STR_MATCH_PREFIX | STR_MATCH_SUFFIX));
+	Str slice = s;
+	if (flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) {
+		if (s.len < match.len) {
+			return false;
+		}
+		slice = (flags & STR_MATCH_PREFIX)
+			? str_grab_head(s, match.len)
+			: str_grab_tail(s, match.len);
+	}
+	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
 }
 
 static Size

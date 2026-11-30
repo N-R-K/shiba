@@ -194,16 +194,23 @@ test_str_eq_cmp(void)
 static void
 test_str_match(void)
 {
-	CHECK(str_match_start(S("hello world"), S("hello"), false));
-	CHECK(!str_match_start(S("hello world"), S("HELLO"), false));
-	CHECK(str_match_start(S("hello world"), S("HELLO"), true));
-	CHECK(str_match_start(S(""), S(""), false));
-	CHECK(!str_match_start(S("hi"), S("hiho"), false));
+	CHECK(str_match(S("hello world"), S("hello"), STR_MATCH_PREFIX));
+	CHECK(!str_match(S("hello world"), S("HELLO"), STR_MATCH_PREFIX));
+	CHECK(str_match(S("hello world"), S("HELLO"), STR_MATCH_PREFIX | STR_MATCH_NOCASE));
+	CHECK(str_match(S(""), S(""), STR_MATCH_PREFIX));
+	CHECK(!str_match(S("hi"), S("hiho"), STR_MATCH_PREFIX));
 
-	CHECK(str_match_end(S("hello world"), S("world")));
-	CHECK(!str_match_end(S("hello world"), S("WORLD")));
-	CHECK(str_match_end(S("hello world"), S("")));
-	CHECK(!str_match_end(S("hi"), S("hiho")));
+	CHECK(str_match(S("hello world"), S("world"), STR_MATCH_SUFFIX));
+	CHECK(!str_match(S("hello world"), S("WORLD"), STR_MATCH_SUFFIX));
+	CHECK(str_match(S("hello world"), S("WORLD"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE));
+	CHECK(str_match(S("hello world"), S(""), STR_MATCH_SUFFIX));
+	CHECK(!str_match(S("hi"), S("hiho"), STR_MATCH_SUFFIX));
+
+	CHECK(str_match(S("hello"), S("hello"), 0));
+	CHECK(!str_match(S("hello"), S("HELLO"), 0));
+	CHECK(str_match(S("hello"), S("HELLO"), STR_MATCH_NOCASE));
+	CHECK(!str_match(S("hello world"), S("hello"), 0));
+	CHECK(!str_match(S("hello world"), S("world"), 0));
 }
 
 static void
