@@ -12,9 +12,11 @@ Straightforward, data-oriented C11 (C99 for embeddable libraries): plain structs
 Load only what the task touches:
 
 - **[ref/style-and-builds.md](ref/style-and-builds.md)** — Formatting examples, compiler/sanitizer flags, unity-build layouts, and single-header library packaging (`PREFIX_API`, `prefix__`). Load when setting up a build, packaging a library, or checking exact layout rules.
-- **[ref/memory-and-strings.md](ref/memory-and-strings.md)** — Base typedefs/macros, `Arena` implementation, `Size` overflow checks, and `Str`/`str_*` helpers. Load when writing allocators, parsers, or string utilities.
-- **[ref/data-structures.md](ref/data-structures.md)** — Tail-pointer linked lists, `vec_push` dynamic arrays (slices), 4-ary hash tries, and MSI hash tables. Load when adding containers or maps.
-- **[ref/io-and-platform.md](ref/io-and-platform.md)** — `Out` buffered I/O, fixed and arena-tail string builders, `os_*` seams, and CLI `OptCtx`. Load when implementing output, logging, OS wrappers, or CLI parsing.
+- **[ref/base.md](ref/base.md)** — Base typedefs/macros and signed `Size` overflow checks. Load when writing bounds arithmetic or starting a new module.
+- **[ref/arena.md](ref/arena.md)** — The `Arena` bump allocator and its lifetime conventions. Load when writing allocators or managing scratch memory.
+- **[ref/sized-strings.md](ref/sized-strings.md)** — Counted `Str` slices and `str_*` helpers. Load when parsing or manipulating text.
+- **[ref/buffered-io.md](ref/buffered-io.md)** — `Out` buffered output, silent sinks, and fixed/arena-tail string builders. Load when formatting output or building strings.
+- **[ref/platfrom-layer.md](ref/platfrom-layer.md)** — Minimal `os_*` seams and zero-allocation `OptCtx` option parsing. Load when adding platform wrappers or CLI options.
 
 ## Code style and comments
 
@@ -45,11 +47,13 @@ Load only what the task touches:
 
 ## Data structures
 
-- **Linked lists:** use for long-lived sequential data that is iterated linearly without `O(1)` random access—pointer-stable nodes never move or leave reallocation holes in arenas. Build LIFO with `head` (`n->next = head; head = n;`), or insertion-order FIFO with `Node **tail = &head`.
-- **Temporary dynamic arrays (slices):** use `{ T *data; Size len, cap; }` with `vec_push` in a temporary/scratch arena; interleaved allocations are fine there (long-lived arenas would keep dead holes on reallocation).
-- **Segmented arrays (`BAG(T)`):** long-lived sequences needing O(1) random access; a fixed table of doubling chunks allocated once in the arena. See [ref/data-structures.md](ref/data-structures.md).
-- **Hash tries:** use a 4-ary trie (`child[4]`, shifted 2 bits per level) for long-lived maps or sets—`NULL` is empty, nodes are pointer-stable and never resize (plays cleanly with arenas), and it embeds directly into domain structs. Combine `child[4]` with a `next` list pointer when you need both map lookup and linear/ordered iteration.
-- **MSI hash tables:** use a fixed power-of-two Mask-Step-Index table (up to ~80% load) when capacity is bounded or when indexing an existing dense array or list.
+Keep data structures small, intrusive where natural, and `{0}`-initializable.
+
+- **Linked lists:** use for long-lived sequential data that is iterated linearly without `O(1)` random access—pointer-stable nodes never move or leave reallocation holes in arenas. Build LIFO with `head` (`n->next = head; head = n;`), or insertion-order FIFO with `Node **tail = &head`. See [ref/linked-lists.md](ref/linked-lists.md).
+- **Temporary dynamic arrays (slices):** use `{ T *data; Size len, cap; }` with `vec_push` in a temporary/scratch arena; interleaved allocations are fine there (long-lived arenas would keep dead holes on reallocation). See [ref/dynamic-arrays.md](ref/dynamic-arrays.md).
+- **Segmented arrays (`BAG(T)`):** long-lived sequences needing O(1) random access; a fixed table of doubling chunks allocated once in the arena. See [ref/segmented-arrays.md](ref/segmented-arrays.md).
+- **Hash tries:** use a 4-ary trie (`child[4]`, shifted 2 bits per level) for long-lived maps or sets—`NULL` is empty, nodes are pointer-stable and never resize (plays cleanly with arenas), and it embeds directly into domain structs. Combine `child[4]` with a `next` list pointer when you need both map lookup and linear/ordered iteration. See [ref/hash-tries.md](ref/hash-tries.md).
+- **MSI hash tables:** use a fixed power-of-two Mask-Step-Index table (up to ~80% load) when capacity is bounded or when indexing an existing dense array or list. See [ref/msi-hash-tables.md](ref/msi-hash-tables.md).
 
 ## Buffered I/O (`Out`)
 

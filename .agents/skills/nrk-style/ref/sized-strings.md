@@ -1,117 +1,4 @@
-# Memory, Signed Sizes, and Strings
-
-## Base block
-
-```c
-#include <limits.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-
-typedef uint8_t    u8;
-typedef uint16_t   u16;
-typedef uint32_t   u32;
-typedef uint64_t   u64;
-typedef int8_t     i8;
-typedef int16_t    i16;
-typedef int32_t    i32;
-typedef int64_t    i64;
-typedef ptrdiff_t  Size;
-
-#define SIZEOF(...)  ((Size)sizeof(__VA_ARGS__))
-#define ARRLEN(...)  (SIZEOF(__VA_ARGS__) / SIZEOF(0[__VA_ARGS__]))
-#define MIN(A, B)    ((A) < (B) ? (A) : (B))
-#define MAX(A, B)    ((A) > (B) ? (A) : (B))
-#define S(X)         ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
-#define SC(X)        { (u8 *)(X), SIZEOF(X) - 1 }
-
-#ifdef __GNUC__
-	// compile debug builds with -fsanitize=undefined -fsanitize-trap
-	#define ASSERT(X)  ((X) ? (void)0 : __builtin_unreachable())
-#else
-	#define ASSERT(X)  ((void)0)
-#endif
-```
-
-- Design structs so `{0}` is a valid empty state (`Str` with `s = NULL, len = 0`, null trie root, zeroed `len`/`cap` vector).
-- `ASSERT` is for internal invariants only, never for runtime or input validation.
-
-## Signed sizes and overflow checks
-
-Use `Size` (`ptrdiff_t`) for all lengths, capacities, counts, and array indices. Unsigned types (`u32`, `u64`, `uintptr_t`) are for hashing, bit operations, alignment masks, and external ABIs.
-
-Check *before* arithmetic, using integers rather than wrapping pointers:
-
-```c
-// safe addition / multiplication before computing
-if (a > PTRDIFF_MAX - b) { /* overflow */ }
-if (size > 0 && cnt > avail / size) { /* overflow or out of space */ }
-
-// safe span check (never `beg + len > end`, which is UB on overflow)
-if (len < 0 || len > end - beg) { /* out of bounds */ }
-```
-
-## Arenas
-
-```c
-typedef struct {
-	u8 *beg;
-	u8 *end;
-} Arena;
-
-enum { AZERO = 0x1 };
-
-static Arena
-arena_create(u8 *start, Size size)
-{
-	ASSERT(size >= 0);
-	Arena ret = {0};
-	ret.beg = start;
-	ret.end = start ? start + size : NULL;
-	return ret;
-}
-
-static void *
-arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
-{
-	ASSERT(size > 0);
-	ASSERT(cnt >= 0);
-	ASSERT(align > 0 && (align & (align - 1)) == 0);
-	if (a->beg == NULL) {
-		if (cnt == 0) {
-			return NULL;
-		}
-		oom();
-	}
-	Size pad = (Size)(-(uintptr_t)a->beg & (uintptr_t)(align - 1));
-	Size avail = (a->end - a->beg) - pad;
-	if (avail < 0 || cnt > avail / size) {
-		oom(); // non-local exit; never returns
-	}
-	u8 *ret = a->beg + pad;
-	a->beg += (size * cnt) + pad;
-	if (flags & AZERO) {
-		for (Size i = 0; i < size * cnt; ++i) {
-			ret[i] = 0;
-		}
-	}
-	return ret;
-}
-
-#define arena_item(A, T)       ((T *)arena_alloc((A), 1, SIZEOF(T), (Size)_Alignof(T), AZERO))
-#define arena_array(A, T, N)   ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), 0))
-#define arena_array_zero(A, T, N) ((T *)arena_alloc((A), (N), SIZEOF(T), (Size)_Alignof(T), AZERO))
-```
-
-Lifetime conventions:
-
-- **`Arena *a`:** allocations outlive the function call.
-- **`Arena scratch` (by value):** temporary memory automatically discarded when the function returns. Inside a loop, take a fresh copy per iteration (`Arena tmp = scratch;`).
-- **Avoid arena stomping:**
-  1. Finish all allocations in a `Arena scratch = *a;` copy before allocating from `*a` again—both share the same `beg`.
-  2. Bind each `Arena *`-allocating call to its own statement (`Str a = str_dup(mem, x); Str b = str_dup(mem, y);`) rather than combining two in one expression or argument list where evaluation order is unspecified. Keeping allocations sequential also lets `str_cat` extend in place.
-
-## Counted strings (`Str`) and `str_*` helpers
+# Sized strings (`Str`)
 
 ```c
 typedef struct {
@@ -124,6 +11,9 @@ typedef struct {
 	Str  tail;
 	bool found;
 } StrPair;
+
+#define S(X)         ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
+#define SC(X)        { (u8 *)(X), SIZEOF(X) - 1 }
 ```
 
 Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites. Write a missing `str_*` helper instead of inline indexing:
