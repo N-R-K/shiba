@@ -50,8 +50,8 @@ Load only what the task touches:
 Keep data structures small, intrusive where natural, and `{0}`-initializable.
 
 - **Linked lists:** use for long-lived sequential data that is iterated linearly without `O(1)` random access—pointer-stable nodes never move or leave reallocation holes in arenas. Build LIFO with `head` (`n->next = head; head = n;`), or insertion-order FIFO with `Node **tail = &head`. See [ref/linked-lists.md](ref/linked-lists.md).
-- **Temporary dynamic arrays (slices):** use `{ T *data; Size len, cap; }` with `vec_push` in a temporary/scratch arena; interleaved allocations are fine there (long-lived arenas would keep dead holes on reallocation). See [ref/dynamic-arrays.md](ref/dynamic-arrays.md).
-- **Segmented arrays (`BAG(T)`):** long-lived sequences needing O(1) random access; a fixed table of doubling chunks allocated once in the arena. See [ref/segmented-arrays.md](ref/segmented-arrays.md).
+- **Temporary dynamic arrays (vec):** use `{ T *data; Size len, cap; }` with `vec_push` in a temporary/scratch arena; interleaved allocations are fine there (long-lived arenas would keep dead holes on reallocation). See [ref/dynamic-arrays.md](ref/dynamic-arrays.md).
+- **Segmented arrays (bag):** long-lived sequences needing O(1) random access; a fixed table of doubling chunks allocated once in the arena. See [ref/segmented-arrays.md](ref/segmented-arrays.md).
 - **Hash tries:** use a 4-ary trie (`child[4]`, shifted 2 bits per level) for long-lived maps or sets—`NULL` is empty, nodes are pointer-stable and never resize (plays cleanly with arenas), and it embeds directly into domain structs. Combine `child[4]` with a `next` list pointer when you need both map lookup and linear/ordered iteration. See [ref/hash-tries.md](ref/hash-tries.md).
 - **MSI hash tables:** use a fixed power-of-two Mask-Step-Index table (up to ~80% load) when capacity is bounded or when indexing an existing dense array or list. See [ref/msi-hash-tables.md](ref/msi-hash-tables.md).
 
