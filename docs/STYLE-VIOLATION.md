@@ -52,18 +52,17 @@ pointer out-parameters.
 
 Operate on `Str` via `str_*` helpers; direct `s.s[i]` belongs inside `core.c`.
 
-- [ ] [config.c:45](../config.c#L45), [47](../config.c#L47), [50](../config.c#L50),
-      [68](../config.c#L68), [93](../config.c#L93), [95](../config.c#L95),
-      [98](../config.c#L98), [101](../config.c#L101), [103](../config.c#L103),
-      [261](../config.c#L261), [318](../config.c#L318), [329](../config.c#L329),
-      [550](../config.c#L550)
-- [ ] [pass.c:25](../pass.c#L25), [32](../pass.c#L32), [48](../pass.c#L48),
-      [65](../pass.c#L65)
-- [ ] [imapcon.c:54](../imapcon.c#L54), [111](../imapcon.c#L111),
-      [158](../imapcon.c#L158), [185](../imapcon.c#L185),
-      [190](../imapcon.c#L190), [195](../imapcon.c#L195)
-- [ ] [watch.c:84](../watch.c#L84), [199](../watch.c#L199)
-- [ ] [shiba.c:92](../shiba.c#L92), [137](../shiba.c#L137)
+- [x] Non-loop first/last-byte peeks now use `str_match` PREFIX/SUFFIX:
+      the comment/section/quote/duration checks in `config.c`, the trailing
+      newline and absolute-path checks in `pass.c`, the slash join and subtree
+      boundary in `watch.c`, and the absolute `$XDG_CONFIG_HOME` check in
+      `shiba.c`.
+- [x] `imapcon.c` alert/astring loops read `s.s[i]` directly instead of
+      `str_grab_head(...).s[0]`.
+- Accepted: plain indexed loops (`for (i = 0; i < s.len; ++i) ch = s.s[i]`)
+      in `cfg_decode`, the control/non-ASCII scans and comma count, the
+      password scans, `imap_escaped_len`, the error copy, and the lock hex
+      fill. This is the allowed form and stays as-is.
 
 ## Unbraced single-line bodies
 

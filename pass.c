@@ -22,7 +22,7 @@ pass_valid(Str s, Size *len)
 		return false;
 	}
 	Size n = s.len;
-	if (s.s[n - 1] == '\n') {
+	if (str_match(s, S("\n"), STR_MATCH_SUFFIX)) {
 		--n;
 	}
 	if (n == 0) {
@@ -62,7 +62,7 @@ pass_file(AppCtx *ctx, Out *eout, Str path, Str secure)
 			S("cannot expand `~/` without an absolute $HOME"));
 	}
 	Str resolved = hm.path;
-	if (resolved.s[0] != '/') {
+	if (!str_match(resolved, S("/"), STR_MATCH_PREFIX)) {
 		return pass_fail(eout, S("file"), S("path must be absolute"));
 	}
 	if (resolved.len >= secure.len) {

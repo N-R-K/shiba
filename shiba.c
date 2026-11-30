@@ -89,7 +89,7 @@ cfg_path(AppCtx *ctx, Str cli)
 	}
 	Str xdg = ctx->env.XDG_CONFIG_HOME;
 	if (xdg.len > 0) {
-		if (xdg.s[0] != '/') {
+		if (!str_match(xdg, S("/"), STR_MATCH_PREFIX)) {
 			ret.err = S("$XDG_CONFIG_HOME must be absolute");
 			return ret;
 		}

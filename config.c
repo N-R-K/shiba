@@ -42,12 +42,13 @@ cfg_ini_next(CfgIni *in)
 		}
 		in->err_line = line;
 
-		if (line.s[0] == ';' || line.s[0] == '#') {
+		if (str_match(line, S(";"), STR_MATCH_PREFIX) ||
+		    str_match(line, S("#"), STR_MATCH_PREFIX)) {
 			continue; // comment, whole lines only
-		} else if (line.s[0] == '[') {
+		} else if (str_match(line, S("["), STR_MATCH_PREFIX)) {
 			// `[x`, `[]` and `[x] junk` are malformed; the name is kept
 			// verbatim, so it may hold a NUL or a `:`
-			if (line.s[line.len-1] != ']' || line.len < 3) {
+			if (!str_match(line, S("]"), STR_MATCH_SUFFIX) || line.len < 3) {
 				return CFG_INI_ERR;
 			}
 			in->section = str_grab_head(str_shave_head(line, 1), line.len - 2);
@@ -65,7 +66,8 @@ cfg_ini_next(CfgIni *in)
 		}
 		Str val = str_trim_start(str_shave_head(line, sep + 1), blanks);
 		// unquoting is span arithmetic, and only the outer quotes
-		if (val.len >= 2 && val.s[0] == '"' && val.s[val.len-1] == '"') {
+		if (val.len >= 2 && str_match(val, S("\""), STR_MATCH_PREFIX) &&
+		    str_match(val, S("\""), STR_MATCH_SUFFIX)) {
 			val = str_grab_head(str_shave_head(val, 1), val.len - 2);
 		}
 		in->key = key;
@@ -258,11 +260,12 @@ cfg_duration(Str s)
 {
 	Dur ret = {0};
 	i64 mult = 1000; // plain digits are seconds
-	if (s.len > 0) switch (ascii_tolower(s.s[s.len-1])) {
-	case 's': s = str_shave_tail(s, 1); mult = 1000; break;
-	case 'm': s = str_shave_tail(s, 1); mult = 60 * 1000; break;
-	case 'h': s = str_shave_tail(s, 1); mult = 60 * 60 * 1000; break;
-	default: break;
+	if (str_match(s, S("s"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
+		s = str_shave_tail(s, 1); mult = 1000;
+	} else if (str_match(s, S("m"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
+		s = str_shave_tail(s, 1); mult = 60 * 1000;
+	} else if (str_match(s, S("h"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
+		s = str_shave_tail(s, 1); mult = 60 * 60 * 1000;
 	}
 	I64Read n = str_to_i64(s);
 	if (!n.ok || n.n <= 0) {

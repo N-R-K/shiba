@@ -153,9 +153,10 @@ imap_con_alert(ImapCon *c)
 	// Logs go to a terminal: replace control bytes in server text so a
 	// hostile server cannot drive it.
 	u8 clean[SIZEOF(c->cls.prefix) + 1];
+	Str line = c->cls.line;
 	Size n = 0;
-	for (Str s = c->cls.line; s.len > 0; s = str_shave_head(s, 1)) {
-		u8 ch = str_grab_head(s, 1).s[0];
+	for (Size i = 0; i < line.len; ++i) {
+		u8 ch = line.s[i];
 		clean[n++] = (ch >= 0x20 && ch < 0x7f) ? ch : '?';
 	}
 	log(c->log, LOG_WARN,
@@ -181,21 +182,21 @@ imap_con_astring(ImapCon *c, Out *o, Str s)
 {
 	out_str(o, S("\""));
 	for (Size i = 0; i < s.len; ++i) {
-		Str ch = str_grab_head(str_shave_head(s, i), 1);
-		if (ch.s[0] >= 0x80) {
+		u8 ch = s.s[i];
+		if (ch >= 0x80) {
 			o->err = 1;
 			c->err = S("non-ASCII in command");
 			return false;
 		}
-		if (ch.s[0] == '\r' || ch.s[0] == '\n' || ch.s[0] == '\0') {
+		if (ch == '\r' || ch == '\n' || ch == '\0') {
 			o->err = 1;
 			c->err = S("control byte in command");
 			return false;
 		}
-		if (ch.s[0] == '"' || ch.s[0] == '\\') {
+		if (ch == '"' || ch == '\\') {
 			out_str(o, S("\\"));
 		}
-		out_str(o, ch);
+		out_str(o, str_grab_head(str_shave_head(s, i), 1));
 	}
 	out_str(o, S("\""));
 	if (o->err) {
