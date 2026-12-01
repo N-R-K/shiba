@@ -25,7 +25,7 @@
 enum { TLS_HOST_MAX = 256, TLS_CONNECT_MS = 10 * 1000, TLS_MAX_RETRIES = 8 };
 
 // One process-wide TLS identity: the CA chain and the client configuration
-// loaded into it. `tls_init` loads it once and remembers a failure, so every
+// loaded into it. `tls_setup` loads it once and remembers a failure, so every
 // connect after a bad start fails the same way instead of re-reading the disk.
 typedef struct {
 	bool inited;
@@ -49,7 +49,7 @@ static TlsState tls_state;
 // paths share `hwant`, the direction the handshake waits on; once it is up,
 // `rwant` and `wwant` belong to the read and write paths separately so one
 // succeeding operation cannot clear the other's direction.
-struct OsConnTls {
+struct ConnTls {
 	int fd;
 	const struct addrinfo *cur;
 	struct addrinfo *addrs;
@@ -97,7 +97,7 @@ out_rc(Out *o, int rc)
 
 // Start the reason text; once one exists, later writes are dropped.
 static Out
-conn_err_begin(OsConnTls *t)
+conn_err_begin(ConnTls *t)
 {
 	Out o = out_mem_create(t->errbuf, sizeof t->errbuf);
 	if (t->failed) {
@@ -107,7 +107,7 @@ conn_err_begin(OsConnTls *t)
 }
 
 static void
-conn_err_end(OsConnTls *t, Out *o)
+conn_err_end(ConnTls *t, Out *o)
 {
 	if (!t->failed) {
 		t->errlen = (Size)(o->off - o->buf);
@@ -178,7 +178,7 @@ tls_ca_system(void)
 }
 
 static bool
-tls_init(Str ca_file, Arena scratch)
+tls_setup(Str ca_file, Arena scratch)
 {
 	if (tls_state.inited) {
 		return tls_state.ok;
@@ -213,15 +213,15 @@ tls_init(Str ca_file, Arena scratch)
 }
 
 static TlsSlots
-os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
+tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
 	TlsSlots r = {0};
-	r.slots = arena_array(mem, OsConnTls *, n);
+	r.slots = arena_array(mem, ConnTls *, n);
 	for (Size i = 0; i < n; ++i) {
-		r.slots[i] = arena_item(mem, OsConnTls);
+		r.slots[i] = arena_item(mem, ConnTls);
 	}
 	Arena scratch = *mem;                 // after persistent allocations
-	if (!tls_init(ca_file, scratch)) {
+	if (!tls_setup(ca_file, scratch)) {
 		log(eout, LOG_FATAL, S("TLS unavailable: "), tls_state.err);
 		return r;
 	}
@@ -232,7 +232,7 @@ os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 static int
 tls_send(void *ctx, const unsigned char *buf, size_t len)
 {
-	OsConnTls *t = ctx;
+	ConnTls *t = ctx;
 	OsIo w = os_write(t->fd, (u8 *)buf, (Size)len, OS_WRITE_NONBLOCK);
 	if (w.err == OS_IO_OK) {
 		return (int)w.n;
@@ -244,7 +244,7 @@ tls_send(void *ctx, const unsigned char *buf, size_t len)
 static int
 tls_recv(void *ctx, unsigned char *buf, size_t len)
 {
-	OsConnTls *t = ctx;
+	ConnTls *t = ctx;
 	OsIo r = os_read(t->fd, (u8 *)buf, (Size)len);
 	if (r.err == OS_IO_OK) {
 		return (int)r.n;
@@ -284,7 +284,7 @@ tls_addrs_copy(Arena *a, const struct addrinfo *src)
 }
 
 static bool
-tls_connect_next(OsConnTls *t)
+tls_connect_next(ConnTls *t)
 {
 	if (t->fd >= 0) {
 		os_close(t->fd);
@@ -324,13 +324,13 @@ tls_connect_next(OsConnTls *t)
 }
 
 static Str
-conn_host(const OsConnTls *t)
+conn_host(const ConnTls *t)
 {
 	return (Str){ (u8 *)t->hostbuf, t->hostlen };
 }
 
 static void
-conn_connect_err(OsConnTls *t)
+conn_connect_err(ConnTls *t)
 {
 	Out o = conn_err_begin(t);
 	out_strv(&o, S("cannot connect to `"), conn_host(t), S("` port "));
@@ -382,7 +382,7 @@ tls_resolve(Str host, u16 port, Arena scratch)
 
 // Fail over promptly so a blackholed address cannot stall the session.
 static OsIoRes
-tls_progress(OsConnTls *t)
+tls_progress(ConnTls *t)
 {
 	if (t->failed) {
 		return OS_IO_ERR;
@@ -471,14 +471,14 @@ tls_progress(OsConnTls *t)
 }
 
 static OsIo
-os_conn_read(OsConn *c, u8 *buf, Size len)
+conn_read(Conn *c, u8 *buf, Size len)
 {
-	if (c->kind == OS_CONN_PLAIN) {
+	if (c->kind == CONN_PLAIN) {
 		ASSERT(c->fd >= 0);
 		return os_read(c->fd, buf, len);
 	}
-	ASSERT(c->kind == OS_CONN_TLS);
-	OsConnTls *t = c->impl;
+	ASSERT(c->kind == CONN_TLS);
+	ConnTls *t = c->impl;
 	if (!t || t->failed || c->fd < 0) {
 		return (OsIo){ .err = OS_IO_ERR };
 	}
@@ -528,14 +528,14 @@ os_conn_read(OsConn *c, u8 *buf, Size len)
 }
 
 static OsIo
-os_conn_write(OsConn *c, u8 *buf, Size len)
+conn_write(Conn *c, u8 *buf, Size len)
 {
-	if (c->kind == OS_CONN_PLAIN) {
+	if (c->kind == CONN_PLAIN) {
 		ASSERT(c->fd >= 0);
 		return os_write(c->fd, buf, len, OS_WRITE_NONBLOCK);
 	}
-	ASSERT(c->kind == OS_CONN_TLS);
-	OsConnTls *t = c->impl;
+	ASSERT(c->kind == CONN_TLS);
+	ConnTls *t = c->impl;
 	if (!t || t->failed || c->fd < 0) {
 		return (OsIo){ .err = OS_IO_ERR };
 	}
@@ -579,10 +579,10 @@ os_conn_write(OsConn *c, u8 *buf, Size len)
 // while the transport is not already waiting on a read for it, which is what
 // keeps a write blocked on the handshake from spinning the loop.
 static u8
-os_conn_want(const OsConn *c, bool write_pending)
+conn_want(const Conn *c, bool write_pending)
 {
-	if (c->kind == OS_CONN_TLS && c->impl) {
-		const OsConnTls *t = c->impl;
+	if (c->kind == CONN_TLS && c->impl) {
+		const ConnTls *t = c->impl;
 		if (!t->tls_done) {
 			return t->hwant;
 		}
@@ -596,12 +596,12 @@ os_conn_want(const OsConn *c, bool write_pending)
 }
 
 static i64
-os_conn_next_ms(const OsConn *c, i64 now)
+conn_next_ms(const Conn *c, i64 now)
 {
-	if (c->kind != OS_CONN_TLS || !c->impl) {
+	if (c->kind != CONN_TLS || !c->impl) {
 		return -1;
 	}
-	const OsConnTls *t = c->impl;
+	const ConnTls *t = c->impl;
 	if (t->tcp_done && t->tls_done) {
 		return -1;
 	}
@@ -609,12 +609,12 @@ os_conn_next_ms(const OsConn *c, i64 now)
 }
 
 static Str
-os_conn_err(const OsConn *c)
+conn_err(const Conn *c)
 {
-	if (c->kind != OS_CONN_TLS) {
+	if (c->kind != CONN_TLS) {
 		return (Str){0};
 	}
-	const OsConnTls *t = c->impl;
+	const ConnTls *t = c->impl;
 	if (!t || !t->failed) {
 		return (Str){0};
 	}
@@ -622,10 +622,10 @@ os_conn_err(const OsConn *c)
 }
 
 static void
-os_conn_close(OsConn *c)
+conn_close(Conn *c)
 {
-	if (c->kind == OS_CONN_TLS && c->impl) {
-		OsConnTls *t = c->impl;
+	if (c->kind == CONN_TLS && c->impl) {
+		ConnTls *t = c->impl;
 		if (t->ssl_inited) {
 			mbedtls_ssl_free(&t->ssl);
 		}
@@ -637,20 +637,20 @@ os_conn_close(OsConn *c)
 	c->fd = -1;
 }
 
-static OsConn
-os_conn_open(int fd)
+static Conn
+conn_open(int fd)
 {
-	return (OsConn){ .fd = fd, .kind = OS_CONN_PLAIN, .impl = NULL };
+	return (Conn){ .fd = fd, .kind = CONN_PLAIN, .impl = NULL };
 }
 
 // `scratch` is by value: mbedtls copies the hostname before it goes away.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *slot)
+conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 {
-	*c = (OsConn){ .fd = -1, .kind = OS_CONN_TLS };
-	OsConnTls *t = slot;
+	*c = (Conn){ .fd = -1, .kind = CONN_TLS };
+	ConnTls *t = slot;
 	ASSERT(t != NULL);
-	*t = (OsConnTls){0};
+	*t = (ConnTls){0};
 	c->impl = t;
 	t->fd = -1;
 	if (host.len <= 0 || str_index(host, '\0') >= 0

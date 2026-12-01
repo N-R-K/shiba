@@ -85,16 +85,17 @@ pass_file(AppCtx *ctx, Out *eout, Str path, Str secure)
 	return (PassLoad){ .ok = true, .pass = str_grab_head(f.text, len) };
 }
 
-static bool
-pass_reap(OsPid pid, i64 until, int *status)
+static OsWait
+pass_reap(OsPid pid, i64 until)
 {
 	for (;;) {
-		if (os_wait(pid, status)) {
-			return true;
+		OsWait w = os_wait(pid);
+		if (w.reaped) {
+			return w;
 		}
 		i64 now = os_now_ms();
 		if (now >= until) {
-			return false;
+			return w;
 		}
 		os_poll(NULL, 0, MIN(10, until - now));
 	}
@@ -104,12 +105,11 @@ pass_reap(OsPid pid, i64 until, int *status)
 static void
 pass_stop(OsPid pid)
 {
-	int status;
 	i64 now = os_now_ms();
 	os_kill(pid, OS_SIG_TERM);
-	if (!pass_reap(pid, now + PASS_KILL_GRACE_MS, &status)) {
+	if (!pass_reap(pid, now + PASS_KILL_GRACE_MS).reaped) {
 		os_kill(pid, OS_SIG_KILL);
-		(void)pass_reap(pid, os_now_ms() + PASS_KILL_GRACE_MS, &status);
+		(void)pass_reap(pid, os_now_ms() + PASS_KILL_GRACE_MS);
 	}
 }
 
@@ -190,16 +190,15 @@ pass_command(AppCtx *ctx, Out *eout, Str command, Str secure)
 			S("cannot read output"));
 	}
 
-	int status = 0;
-	if (!pass_reap(spawned.pid, deadline, &status)) {
+	OsWait w = pass_reap(spawned.pid, deadline);
+	if (!w.reaped) {
 		pass_stop(spawned.pid);
 		return pass_fail(eout, S("command"), S("timed out"));
 	}
-	// POSIX wait status: low seven bits are a signal, bits 8..15 an exit code.
-	if ((status & 0x7f) != 0 && (status & 0x7f) != 0x7f) {
+	if (w.signaled) {
 		return pass_fail(eout, S("command"), S("died"));
 	}
-	if ((status >> 8) != 0) {
+	if (w.code != 0) {
 		return pass_fail(eout, S("command"), S("failed"));
 	}
 	Str pass = { secure.s, got };

@@ -115,40 +115,38 @@ static OsIo os_read(int fd, u8 *buf, Size len);
 enum { OS_WRITE_ALL = 1 << 0, OS_WRITE_NONBLOCK = 1 << 1 };
 static OsIo os_write(int fd, u8 *buf, Size len, u32 flags);
 static void os_close(int fd);
-// The TLS slot storage. `tls.c` defines `struct OsConnTls`; naming it here keeps
+// The TLS slot storage. `tls.c` defines `struct ConnTls`; naming it here keeps
 // mbedTLS out of core.c while the seam can hand slots to connections.
-typedef struct OsConnTls OsConnTls;
-typedef struct { OsConnTls **slots; bool ok; } TlsSlots;
+typedef struct ConnTls ConnTls;
+typedef struct { ConnTls **slots; bool ok; } TlsSlots;
 // A connected stream: a plain socket or implicit TLS. `impl` is opaque platform
 // state, NULL for a plain socket. The caller opens the fd non-blocking and `fd`
 // is what the poll set waits on.
-typedef enum { OS_CONN_PLAIN, OS_CONN_TLS } OsConnKind;
-typedef struct { int fd; OsConnKind kind; void *impl; } OsConn;
-static OsIo os_conn_read(OsConn *, u8 *, Size);
-static OsIo os_conn_write(OsConn *, u8 *, Size);
+typedef enum { CONN_PLAIN, CONN_TLS } ConnKind;
+typedef struct { int fd; ConnKind kind; void *impl; } Conn;
+static OsIo conn_read(Conn *, u8 *, Size);
+static OsIo conn_write(Conn *, u8 *, Size);
 // The poll directions the connection needs, OS_READ and OS_WRITE ORed. A
 // queued write asks for OS_WRITE unless the transport is already waiting on a
 // read for it; plain sockets simply ask for OS_WRITE while it is queued.
-static u8 os_conn_want(const OsConn *, bool write_pending);
-static i64 os_conn_next_ms(const OsConn *, i64 now);
+static u8 conn_want(const Conn *, bool write_pending);
+static i64 conn_next_ms(const Conn *, i64 now);
 // Why the connection failed, as a clause owned by it; null before a failure.
-static Str os_conn_err(const OsConn *);
-static void os_conn_close(OsConn *);
-// wrap an open non-blocking fd; TLS starts with os_conn_connect
-static OsConn os_conn_open(int fd);
+static Str conn_err(const Conn *);
+static void conn_close(Conn *);
+// wrap an open non-blocking fd; TLS starts with conn_connect
+static Conn conn_open(int fd);
 // Start a non-blocking implicit-TLS connection to `host`:`port`, verifying
 // with `ca_file` when non-empty. False only when the attempt cannot start;
-// on false `os_conn_err` says why and `os_conn_close` is still safe. A true
+// on false `conn_err` says why and `conn_close` is still safe. A true
 // return only means `fd >= 0`: the first read or write drives the TCP connect
 // and the TLS handshake to completion. `scratch` backs the host and port
 // strings for this call only. `slot` is the connection's own carved TLS state.
-static bool os_conn_connect(OsConn *, Str host, u16 port, Arena scratch,
-                            OsConnTls *slot);
+static bool conn_connect(Conn *, Str host, u16 port, Arena scratch,
+                         ConnTls *slot);
 // Initialize TLS once for the process and carve `n` connection slots from
 // `mem`; logs its own fatal line on failure.
-static TlsSlots os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n);
-// Decode a raw wait status: exit code for a normal exit, 128 + signal otherwise.
-static int os_status_code(int status);
+static TlsSlots tls_init(Out *eout, Str ca_file, Arena *mem, Size n);
 // Create the signal self-pipe, install the SIGINT/SIGTERM/SIGHUP/SIGCHLD
 // handlers and return the read end, or -1 when either fails. A byte is the
 // signal number, except SIGCHLD which writes 0 (signal bytes are 1..255).
@@ -167,28 +165,36 @@ static OsCmd os_cmd_build(Arena *a, Strs cmd);
 // end of that pipe. Without capture `fd` is -1. `pid` is -1 on failure.
 typedef struct { OsPid pid; int fd; } OsSpawn;
 static OsSpawn os_spawn(OsCmd cmd);
-// One non-blocking waitpid attempt: true with `status` only when a child is reaped.
-static bool os_wait(OsPid pid, int *status);
+// One non-blocking waitpid attempt. `reaped` only when a child was reaped;
+// then `signaled` says it died of a signal and `code` is its exit code, or
+// 128 + signal when signaled.
+typedef struct {
+	bool reaped;
+	bool signaled;
+	int  code;
+} OsWait;
+static OsWait os_wait(OsPid pid);
 // Signal the child's process group; harmless when it is already gone.
 static void os_kill(OsPid pid, OsSignal sig);
 // A local directory watch. `path.s[path.len]` is 0; `follow` is only for the
 // configured root, whose symlink is intentionally followed once. `os_watch_read`
 // returns translated events, 0 when the drain is exhausted and -1 on a hard
 // read error. An event's `name` is a counted slice into the backend's buffer,
-// NUL terminated at `name.s[name.len]`, valid until the next read. `os_watch_err`
-// is a reason clause for the most recent failed init or add, for warnings.
+// NUL terminated at `name.s[name.len]`, valid until the next read. A failed
+// init or add carries its reason in `err`, for warnings.
 typedef enum {
 	OS_WATCH_CREATE, OS_WATCH_MOVE_IN, OS_WATCH_MOVE_OUT, OS_WATCH_DELETE,
 	OS_WATCH_SELF_DELETE, OS_WATCH_SELF_MOVE, OS_WATCH_IGNORED,
 	OS_WATCH_UNMOUNT, OS_WATCH_OVERFLOW,
 } OsWatchOp;
 typedef struct { int wd; OsWatchOp op; bool dir; Str name; } OsWatchEvent;
-static int os_watch_init(void);
-static int os_watch_add(int fd, Str path, bool follow);
+typedef struct { int fd; Str err; } OsWatchInit;
+typedef struct { int wd; Str err; } OsWatchAdd;
+static OsWatchInit os_watch_init(void);
+static OsWatchAdd os_watch_add(int fd, Str path, bool follow);
 static void os_watch_rm(int fd, int wd);
 static Size os_watch_read(int fd, OsWatchEvent *ev, Size max);
 static void os_watch_close(int fd);
-static Str os_watch_err(void);
 
 // The event loop's compile-time budget: at most MAX_CONS IDLE connections, so a
 // poll set of MAX_CONS plus the self-pipe and the watcher.

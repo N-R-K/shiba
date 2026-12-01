@@ -1,4 +1,4 @@
-// Real implicit-TLS fetch over OsConn: connect, handshake, send a request and
+// Real implicit-TLS fetch over Conn: connect, handshake, send a request and
 // read the first response bytes. Takes HOST PORT CAFILE ok|fail|fail-imap|fail-hostname,
 // where `fail` expects a certificate verification error that names the
 // certificate, `fail-hostname` adds a hostname mismatch, and `fail-imap`
@@ -36,16 +36,16 @@ contains_nocase(Str hay, Str needle)
 static bool
 deadline_check(void)
 {
-	OsConnTls t = {0};
+	ConnTls t = {0};
 	t.connect_deadline = 5000;
-	OsConn c = { .fd = -1, .kind = OS_CONN_TLS, .impl = &t };
-	bool ok = os_conn_next_ms(&c, 1000) == 4000;
-	OsConn plain = os_conn_open(-1);
-	ok = ok && os_conn_next_ms(&plain, 1000) == -1;
+	Conn c = { .fd = -1, .kind = CONN_TLS, .impl = &t };
+	bool ok = conn_next_ms(&c, 1000) == 4000;
+	Conn plain = conn_open(-1);
+	ok = ok && conn_next_ms(&plain, 1000) == -1;
 	t.tcp_done = t.tls_done = true;
-	ok = ok && os_conn_next_ms(&c, 1000) == -1;
+	ok = ok && conn_next_ms(&c, 1000) == -1;
 	if (!ok) {
-		fprintf(stderr, "FAIL os_conn_next_ms\n");
+		fprintf(stderr, "FAIL conn_next_ms\n");
 	}
 	return ok;
 }
@@ -68,7 +68,7 @@ dns_cache_check(void)
 	}
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
-	OsConnTls slot = {0};
+	ConnTls slot = {0};
 	mbedtls_ssl_config_init(&tls_state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
@@ -81,12 +81,12 @@ dns_cache_check(void)
 		tls_resolve(host, ntohs(sa.sin_port), scratch);
 		ok = tls_state.dns_ok;
 		if (ok) {
-			OsConn c;
-			ok = os_conn_connect(&c, host, ntohs(sa.sin_port), scratch, &slot);
+			Conn c;
+			ok = conn_connect(&c, host, ntohs(sa.sin_port), scratch, &slot);
 			if (ok) {
 				u8 buf[1];
 				for (int i = 0; i < 50 && tls_state.dns_cached; ++i) {
-					OsIo r = os_conn_read(&c, buf, 1);
+					OsIo r = conn_read(&c, buf, 1);
 					if (r.err == OS_IO_ERR) {
 						break;
 					}
@@ -94,12 +94,12 @@ dns_cache_check(void)
 						ok = false;
 						break;
 					}
-					OsPoll p = { .fd = c.fd, .ev = os_conn_want(&c, false) };
+					OsPoll p = { .fd = c.fd, .ev = conn_want(&c, false) };
 					os_poll(&p, 1, 10);
 				}
 				ok = ok && !tls_state.dns_cached;
 			}
-			os_conn_close(&c);
+			conn_close(&c);
 		}
 		tls_state.ok = false;
 	}
@@ -134,7 +134,7 @@ dns_stale_check(void)
 	}
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
-	OsConnTls ta = {0}, tb = {0};
+	ConnTls ta = {0}, tb = {0};
 	mbedtls_ssl_config_init(&tls_state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
@@ -148,10 +148,10 @@ dns_stale_check(void)
 		tls_resolve(host, port, scratch);
 		ok = tls_state.dns_ok;
 		if (ok) {
-			OsConn a = { .fd = -1 }, b = { .fd = -1 };
-			ok = os_conn_connect(&a, host, port, scratch, &ta);
+			Conn a = { .fd = -1 }, b = { .fd = -1 };
+			ok = conn_connect(&a, host, port, scratch, &ta);
 			if (ok) {
-				ok = os_conn_connect(&b, host, port, scratch, &tb);
+				ok = conn_connect(&b, host, port, scratch, &tb);
 			}
 			if (ok) {
 				freeaddrinfo(tls_state.dns_addrs);
@@ -159,7 +159,7 @@ dns_stale_check(void)
 				tls_state.dns_cached = false;
 				u8 buf[1];
 				for (int i = 0; i < 50 && ok; ++i) {
-					OsIo r = os_conn_read(&a, buf, 1);
+					OsIo r = conn_read(&a, buf, 1);
 					if (r.err == OS_IO_ERR) {
 						break;
 					}
@@ -167,14 +167,14 @@ dns_stale_check(void)
 						ok = false;
 						break;
 					}
-					OsPoll p = { .fd = a.fd, .ev = os_conn_want(&a, false) };
+					OsPoll p = { .fd = a.fd, .ev = conn_want(&a, false) };
 					os_poll(&p, 1, 10);
 				}
-				Str err = os_conn_err(&a);
+				Str err = conn_err(&a);
 				ok = ok && err.len > 0 && contains(err, S("cannot connect to"));
 			}
-			os_conn_close(&b);
-			os_conn_close(&a);
+			conn_close(&b);
+			conn_close(&a);
 		}
 		tls_state.ok = false;
 	}
@@ -193,9 +193,9 @@ dns_stale_check(void)
 
 // Hand the live connection to ImapCon and let the handshake fail. The reason
 // must outlive imap_con_close: ImapCon keeps its own copy, because closing
-// frees the connection's buffer that os_conn_err points into.
+// frees the connection's buffer that conn_err points into.
 static int
-imap_fail_run(OsConn c)
+imap_fail_run(Conn c)
 {
 	ImapCon con;
 	Out log = {0}; // a zero-level Out is silent
@@ -258,18 +258,18 @@ main(int argc, char **argv)
 	}
 	u8 scratchbuf[1 << 16];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
-	OsConnTls slot = {0};
-	if (!tls_init(cafile, scratch)) {
-		fprintf(stderr, "tls_init: %.*s\n",
+	ConnTls slot = {0};
+	if (!tls_setup(cafile, scratch)) {
+		fprintf(stderr, "tls_setup: %.*s\n",
 			(int)tls_state.err.len, (char *)tls_state.err.s);
 		return 1;
 	}
 
-	OsConn c;
-	if (!os_conn_connect(&c, host, (u16)pr.n, scratch, &slot)) {
-		Str err = os_conn_err(&c);
+	Conn c;
+	if (!conn_connect(&c, host, (u16)pr.n, scratch, &slot)) {
+		Str err = conn_err(&c);
 		fprintf(stderr, "connect failed: %.*s\n", (int)err.len, (char *)err.s);
-		os_conn_close(&c);
+		conn_close(&c);
 		return 1;
 	}
 	if (want_imapfail) {
@@ -284,7 +284,7 @@ main(int argc, char **argv)
 	bool done = false;
 	i64 deadline = os_now_ms() + 10000;
 	while (os_now_ms() < deadline) {
-		u8 ev = (u8)(OS_READ | os_conn_want(&c, sent < req.len));
+		u8 ev = (u8)(OS_READ | conn_want(&c, sent < req.len));
 		OsPoll p = { .fd = c.fd, .ev = ev };
 		i64 left = deadline - os_now_ms();
 		int r = os_poll(&p, 1, left);
@@ -301,16 +301,16 @@ main(int argc, char **argv)
 		}
 
 		if (sent < req.len) {
-			OsIo w = os_conn_write(&c, req.s + sent, req.len - sent);
+			OsIo w = conn_write(&c, req.s + sent, req.len - sent);
 			if (w.err == OS_IO_OK) {
 				sent += w.n;
 			} else if (w.err != OS_IO_AGAIN) {
 				last = w.err;
-				last_err = os_conn_err(&c);
+				last_err = conn_err(&c);
 				break;
 			}
 		}
-		OsIo rd = os_conn_read(&c, resp + got, SIZEOF(resp) - got);
+		OsIo rd = conn_read(&c, resp + got, SIZEOF(resp) - got);
 		if (rd.err == OS_IO_OK) {
 			got += rd.n;
 			if (got >= 5) {
@@ -319,7 +319,7 @@ main(int argc, char **argv)
 			}
 		} else if (rd.err != OS_IO_AGAIN) {
 			last = rd.err;
-			last_err = os_conn_err(&c);
+			last_err = conn_err(&c);
 			break;
 		}
 	}
@@ -353,6 +353,6 @@ main(int argc, char **argv)
 				last, (int)last_err.len, (char *)last_err.s);
 		}
 	}
-	os_conn_close(&c);
+	conn_close(&c);
 	return status;
 }

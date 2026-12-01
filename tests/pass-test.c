@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 
 enum { LOGSIZE = 1 << 16, PASSFD = 7, FAKE_PID = 4242 };
 static u8 logbuf[LOGSIZE], logarena[1 << 12], mem[1 << 16], sec[PASS_MAX];
@@ -184,16 +185,25 @@ os_spawn(OsCmd cmd)
 	return (OsSpawn){ .pid = FAKE_PID, .fd = PASSFD };
 }
 
-static bool
-os_wait(OsPid pid, int *status)
+static OsWait
+os_wait(OsPid pid)
 {
+	OsWait ret = {0};
 	ASSERT(pid == FAKE_PID);
 	++waits;
 	if (!reap_now || waits < reap_after) {
-		return false;
+		return ret;
 	}
-	*status = child_status;
-	return true;
+	ret.reaped = true;
+	if (WIFEXITED(child_status)) {
+		ret.code = WEXITSTATUS(child_status);
+	} else if (WIFSIGNALED(child_status)) {
+		ret.signaled = true;
+		ret.code = 128 + WTERMSIG(child_status);
+	} else {
+		ret.code = child_status;
+	}
+	return ret;
 }
 
 static void

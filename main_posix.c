@@ -283,27 +283,24 @@ os_spawn(OsCmd cmd)
 	return ret;
 }
 
-static bool
-os_wait(OsPid pid, int *status)
+static OsWait
+os_wait(OsPid pid)
 {
+	OsWait ret = {0};
 	int st = 0;
 	if (waitpid((pid_t)pid, &st, WNOHANG) != (pid_t)pid) {
-		return false;
+		return ret;
 	}
-	*status = st;
-	return true;
-}
-
-static int
-os_status_code(int status)
-{
-	if (WIFEXITED(status)) {
-		return WEXITSTATUS(status);
+	ret.reaped = true;
+	if (WIFEXITED(st)) {
+		ret.code = WEXITSTATUS(st);
+	} else if (WIFSIGNALED(st)) {
+		ret.signaled = true;
+		ret.code = 128 + WTERMSIG(st);
+	} else {
+		ret.code = st;
 	}
-	if (WIFSIGNALED(status)) {
-		return 128 + WTERMSIG(status);
-	}
-	return status;
+	return ret;
 }
 
 static void

@@ -1,5 +1,5 @@
 // shiba IMAP session state machine. Included by shiba.c after imap.c, never
-// compiled on its own. It drives one already connected, non-blocking OsConn
+// compiled on its own. It drives one already connected, non-blocking Conn
 // through LOGIN, SELECT and IDLE, feeding the classifier and acting on the
 // facts it reports. Fixed state only: no allocation, no stdio, no libc I/O.
 // Time is always the caller's `now`; this module never reads a clock.
@@ -25,7 +25,7 @@ enum {
 };
 
 typedef struct ImapCon {
-	OsConn        conn;
+	Conn          conn;
 	ImapClass     cls;
 	Out          *log;      // never NULL; a zero-level Out is silent
 	Str           user, pass, mailbox; // borrowed
@@ -97,7 +97,7 @@ imap_con_close(ImapCon *c)
 	c->deadline_armed = false;
 	c->renew_armed = false;
 	if (c->conn.fd >= 0 || c->conn.impl != NULL) {
-		os_conn_close(&c->conn);
+		conn_close(&c->conn);
 	}
 }
 
@@ -422,7 +422,7 @@ imap_con_drain(ImapCon *c, i64 now)
 }
 
 static void
-imap_con_start(ImapCon *c, OsConn conn, Str user, Str pass, Str mailbox,
+imap_con_start(ImapCon *c, Conn conn, Str user, Str pass, Str mailbox,
 	Out *log, i64 now)
 {
 	*c = (ImapCon){
@@ -447,7 +447,7 @@ imap_con_poll(const ImapCon *c, OsPoll *p)
 		return;
 	}
 	p->fd = c->conn.fd;
-	p->ev = OS_READ | os_conn_want(&c->conn, c->woff < c->wlen);
+	p->ev = OS_READ | conn_want(&c->conn, c->woff < c->wlen);
 }
 
 static void
@@ -462,7 +462,7 @@ imap_con_ready(ImapCon *c, i64 now)
 	// cheap. The read then always runs too, because SSL may already hold
 	// plaintext buffered from an earlier call.
 	if (c->woff < c->wlen) {
-		OsIo w = os_conn_write(&c->conn, c->wbuf + c->woff,
+		OsIo w = conn_write(&c->conn, c->wbuf + c->woff,
 			c->wlen - c->woff);
 		if (w.err == OS_IO_OK) {
 			c->woff += w.n;
@@ -479,18 +479,18 @@ imap_con_ready(ImapCon *c, i64 now)
 				}
 			}
 		} else if (w.err != OS_IO_AGAIN) {
-			Str why = os_conn_err(&c->conn);
+			Str why = conn_err(&c->conn);
 			imap_con_fail(c, false, why.len > 0 ? why : S("write failed"));
 			return;
 		}
 	}
 	for (int i = 0; i < IMAP_MAX_READS; ++i) {
-		OsIo r = os_conn_read(&c->conn, c->rbuf, SIZEOF(c->rbuf));
+		OsIo r = conn_read(&c->conn, c->rbuf, SIZEOF(c->rbuf));
 		if (r.err == OS_IO_AGAIN) {
 			return;
 		}
 		if (r.err != OS_IO_OK) {
-			Str why = os_conn_err(&c->conn);
+			Str why = conn_err(&c->conn);
 			if (why.len == 0) {
 				why = (r.err == OS_IO_EOF)
 					? S("connection closed") : S("read failed");
@@ -515,7 +515,7 @@ imap_con_tick(ImapCon *c, i64 now)
 	if (c->state == IMAP_CON_FAILED || c->state == IMAP_CON_NO_IDLE) {
 		return;
 	}
-	if (os_conn_next_ms(&c->conn, now) == 0) {
+	if (conn_next_ms(&c->conn, now) == 0) {
 		imap_con_fail(c, false, S("connect timeout"));
 		return;
 	}
@@ -536,7 +536,7 @@ imap_con_next_ms(const ImapCon *c, i64 now)
 	if (c->state == IMAP_CON_FAILED || c->state == IMAP_CON_NO_IDLE) {
 		return -1;
 	}
-	i64 next = os_conn_next_ms(&c->conn, now);
+	i64 next = conn_next_ms(&c->conn, now);
 	if (c->deadline_armed) {
 		i64 ms = (c->deadline_ms > now) ? c->deadline_ms - now : 0;
 		if (next < 0 || ms < next) {

@@ -74,16 +74,16 @@ typedef struct {
 static FakeConn fcons[FC_SLOTS];
 static Size ncon, conn_fail_at = (Size)-1, nconn_close;
 static i64 conn_at[FC_SLOTS];
-static OsConnTls *fake_tls[FC_SLOTS];
-// `OsConnTls` is incomplete here (no `tls.c` in this suite), so a slot is an
+static ConnTls *fake_tls[FC_SLOTS];
+// `ConnTls` is incomplete here (no `tls.c` in this suite), so a slot is an
 // opaque token: one distinct byte per connection stands in for the real slot.
 static u8 tls_tokens[FC_SLOTS];
-static OsConnTls *conn_tls[FC_SLOTS]; // the slot each connection was handed
+static ConnTls *conn_tls[FC_SLOTS]; // the slot each connection was handed
 static bool watch_ready;
 static u8 order[4];
 static Size norder;
 static int conn_status;
-static Str conn_err;
+static Str conn_err_text;
 
 static void
 conn_feed(FakeConn *f, u8 *b, Size n, Size no)
@@ -194,7 +194,7 @@ os_close(int fd)
 // A scripted implicit-TLS transport: replies are fed after the matching client
 // write, and a fake fd is ready when a reply, EOF or a pending write exists.
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *tls_slot)
+conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *tls_slot)
 {
 	(void)host;
 	(void)port;
@@ -206,7 +206,7 @@ os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *tls_slo
 	FakeConn *f = &fcons[slot];
 	conn_at[slot] = loop_ms;
 	f->fd = FC_BASE + (int)slot;
-	*c = (OsConn){ .fd = f->fd, .kind = OS_CONN_TLS, .impl = f };
+	*c = (Conn){ .fd = f->fd, .kind = CONN_TLS, .impl = f };
 	if (slot == conn_fail_at) {
 		f->fd = -1;
 		c->fd = -1;
@@ -219,7 +219,7 @@ os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *tls_slo
 }
 
 static OsIo
-os_conn_read(OsConn *c, u8 *buf, Size len)
+conn_read(Conn *c, u8 *buf, Size len)
 {
 	FakeConn *f = c->impl;
 	ASSERT(f != NULL);
@@ -245,7 +245,7 @@ os_conn_read(OsConn *c, u8 *buf, Size len)
 }
 
 static OsIo
-os_conn_write(OsConn *c, u8 *buf, Size len)
+conn_write(Conn *c, u8 *buf, Size len)
 {
 	FakeConn *f = c->impl;
 	ASSERT(f != NULL);
@@ -269,7 +269,7 @@ os_conn_write(OsConn *c, u8 *buf, Size len)
 }
 
 static void
-os_conn_close(OsConn *c)
+conn_close(Conn *c)
 {
 	++nconn_close;
 	if (c->impl) {
@@ -280,14 +280,14 @@ os_conn_close(OsConn *c)
 }
 
 static u8
-os_conn_want(const OsConn *c, bool write_pending)
+conn_want(const Conn *c, bool write_pending)
 {
 	(void)c;
 	return write_pending ? OS_WRITE : 0;
 }
 
 static i64
-os_conn_next_ms(const OsConn *c, i64 now)
+conn_next_ms(const Conn *c, i64 now)
 {
 	(void)c;
 	(void)now;
@@ -295,7 +295,7 @@ os_conn_next_ms(const OsConn *c, i64 now)
 }
 
 static Str
-os_conn_err(const OsConn *c)
+conn_err(const Conn *c)
 {
 	FakeConn *f = c->impl;
 	return f ? f->err : (Str){0};
@@ -421,41 +421,39 @@ os_spawn(OsCmd cmd)
 		.fd = cmd.capture ? PASSFD : -1 };
 }
 
-static bool
-os_wait(OsPid pid, int *status)
+static OsWait
+os_wait(OsPid pid)
 {
+	OsWait ret = {0};
 	++waits;
 	if (pid == PASS_PID) {
 		++pass_waits;
-		*status = 0;
-		return true;
+		ret.reaped = true;
+		return ret;
 	}
 	if (reap_fails > 0) {
 		--reap_fails;
-		return false;
+		return ret;
 	}
 	if (!child_reap || child_reaped || waits > SIZEOF(statuses)) {
-		return false;
+		return ret;
 	}
 	child_reaped = true;
-	*status = nstatuses ? statuses[waits-1] : child_status;
-	return true;
-}
-
-static int
-os_status_code(int status)
-{
+	int status = nstatuses ? statuses[waits-1] : child_status;
+	ret.reaped = true;
 	if (WIFEXITED(status)) {
-		return WEXITSTATUS(status);
+		ret.code = WEXITSTATUS(status);
+	} else if (WIFSIGNALED(status)) {
+		ret.signaled = true;
+		ret.code = 128 + WTERMSIG(status);
+	} else {
+		ret.code = status;
 	}
-	if (WIFSIGNALED(status)) {
-		return 128 + WTERMSIG(status);
-	}
-	return status;
+	return ret;
 }
 
 static TlsSlots
-os_tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
+tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
 	(void)eout;
 	(void)mem;
@@ -478,19 +476,19 @@ os_kill(OsPid pid, OsSignal sig)
 }
 
 // No app case opens a watcher: the local watch is inert behind its seam.
-static int
+static OsWatchInit
 os_watch_init(void)
 {
-	return -1;
+	return (OsWatchInit){ .fd = -1, .err = S("watcher unavailable") };
 }
 
-static int
+static OsWatchAdd
 os_watch_add(int fd, Str path, bool follow)
 {
 	(void)fd;
 	(void)path;
 	(void)follow;
-	return -1;
+	return (OsWatchAdd){ .wd = -1, .err = S("watcher unavailable") };
 }
 
 static void
@@ -516,12 +514,6 @@ static void
 os_watch_close(int fd)
 {
 	(void)fd;
-}
-
-static Str
-os_watch_err(void)
-{
-	return S("watcher unavailable");
 }
 
 static void
@@ -679,7 +671,7 @@ plat_reset(void)
 	for (Size i = 0; i < FC_SLOTS; ++i) {
 		fcons[i] = (FakeConn){0};
 		conn_at[i] = 0;
-		fake_tls[i] = (OsConnTls *)&tls_tokens[i];
+		fake_tls[i] = (ConnTls *)&tls_tokens[i];
 		conn_tls[i] = NULL;
 	}
 	ncon = 0;
@@ -1796,7 +1788,7 @@ conn_run(Str ini, const ConnSig *sigs, Size nsigs)
 		script_sig(sigs[i].poll, sigs[i].byte);
 	}
 	conn_status = shiba_run(&conn_ctx, args, ARRLEN(args));
-	conn_err = cap_str(2);
+	conn_err_text = cap_str(2);
 	return conn_status;
 }
 
@@ -1813,10 +1805,10 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 		.safety_net_ms = safety_net_ms, .debounce_ms = 1000,
 		.debounce_max_ms = 10000, .cooldown_ms = 5000,
 		.mbsync_timeout_ms = 600000 };
-	Conn cons[1] = {0};
+	ConnSlot cons[1] = {0};
 	Size nopen = 0;
-	OsConn conn;
-	ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[0]));
+	Conn conn;
+	ASSERT(conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[0]));
 	cons[0].backoff_ms = tgt.retry_backoff_ms;
 	imap_con_start(&cons[0].con, conn, tgt.user, S("s3cr3t"),
 		tgt.idle[0], eout, 0);
@@ -1837,7 +1829,7 @@ conn_daemon_run(const ConnSig *sigs, Size nsigs, i64 safety_net_ms, i64 backoff_
 		script_sig(sigs[i].poll, sigs[i].byte);
 	}
 	conn_status = daemon_loop(&d, conn_ctx.mem);
-	conn_err = cap_str(2);
+	conn_err_text = cap_str(2);
 	return conn_status;
 }
 static void
@@ -2087,11 +2079,11 @@ run_conn_stable_case(void)
 	Target tgt = { .idle = idle, .nidle = 1, .host = SC("h"),
 		.user = SC("u"), .port = 993, .retry_backoff_ms = 1000,
 		.safety_net_ms = 1200000 };
-	Conn cons[2] = {0};
+	ConnSlot cons[2] = {0};
 	Size nopen = 0;
 	for (Size i = 0; i < 2; ++i) {
-		OsConn conn;
-		ASSERT(os_conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[i]));
+		Conn conn;
+		ASSERT(conn_connect(&conn, tgt.host, tgt.port, conn_ctx.mem, fake_tls[i]));
 		cons[i].backoff_ms = tgt.retry_backoff_ms;
 		imap_con_start(&cons[i].con, conn, tgt.user, S("s3cr3t"),
 			tgt.idle[0], eout, 0);
@@ -2121,7 +2113,7 @@ run_conn_stable_case(void)
 	ok = ok && cons[1].active && !cons[1].stable_armed &&
 		cons[1].backoff_ms == tgt.retry_backoff_ms;
 	conn_status = 0;
-	conn_err = cap_str(2);
+	conn_err_text = cap_str(2);
 	conn_check(ok, 14, "stable IDLE resets backoff");
 }
 
@@ -2169,9 +2161,9 @@ run_conn_order_case(void)
 	Out *eout = out_create(&conn_ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
 
-	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
-	Conn cons[1] = {0};
+	Conn conn;
+	ASSERT(conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
+	ConnSlot cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
 		S("INBOX"), eout, 0);
@@ -2201,7 +2193,7 @@ run_conn_order_case(void)
 		conn_count(conn_cli(0), S("DONE\r\n")) == 1 &&
 		!contains(err, "grace period expired") && conn_clean(err);
 	conn_status = status;
-	conn_err = err;
+	conn_err_text = err;
 	conn_check(ok, 10, "fixed dispatch order");
 }
 
@@ -2230,9 +2222,9 @@ run_conn_renew_stop_case(void)
 	conn_idle_script(0);
 	Out *eout = out_create(&conn_ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
-	OsConn conn;
-	ASSERT(os_conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
-	Conn cons[1] = {0};
+	Conn conn;
+	ASSERT(conn_connect(&conn, S("h"), 993, conn_ctx.mem, fake_tls[0]));
+	ConnSlot cons[1] = {0};
 	cons[0].backoff_ms = 1000;
 	imap_con_start(&cons[0].con, conn, S("u"), S("s3cr3t"),
 		S("INBOX"), eout, 0);

@@ -273,8 +273,8 @@ check_child(void)
 	check(pid > 0, "os_spawn starts the fake mbsync");
 	if (pid > 0) {
 		check(child_byte(sigfd, set), "the quick child writes byte 0");
-		int st = -1;
-		check(os_wait(pid, &st) && WIFEXITED(st) && WEXITSTATUS(st) == 0,
+		OsWait wr = os_wait(pid);
+		check(wr.reaped && !wr.signaled && wr.code == 0,
 			"os_wait reaps exit 0");
 	}
 
@@ -295,8 +295,8 @@ check_child(void)
 	if (pid > 0) {
 		os_kill(pid, OS_SIG_TERM);
 		check(child_byte(sigfd, set), "the killed child writes byte 0");
-		int st = -1;
-		check(os_wait(pid, &st) && WIFSIGNALED(st) && WTERMSIG(st) == SIGTERM,
+		OsWait wr = os_wait(pid);
+		check(wr.reaped && wr.signaled && wr.code == 128 + SIGTERM,
 			"os_wait reports the signaled status");
 	}
 

@@ -187,7 +187,7 @@ typedef struct {
 	bool retry_armed, goodbye;
 	bool stable_armed;
 	i64 retry_ms, backoff_ms, stable_ms;
-} Conn;
+} ConnSlot;
 
 // A deadline, not a duration: the absolute os_now_ms value it is due at, so it
 // cannot be mistaken for a delay. A saturating add keeps the arithmetic clear.
@@ -215,8 +215,8 @@ typedef struct {
 	Watch *watch;
 	Target *tgt;   // borrowed connection settings
 	Str   pass;    // borrowed, one locked page shared by every connection
-	Conn *cons; Size ncons; // one per configured mailbox, fixed for the loop
-	OsConnTls **tls; // one carved TLS slot per configured mailbox
+	ConnSlot *cons; Size ncons; // one per configured mailbox, fixed for the loop
+	ConnTls **tls; // one carved TLS slot per configured mailbox
 	Cmds  cmds;
 	bool  dirty;   // local changes waiting for the trigger layer
 	bool  pending;
@@ -267,7 +267,7 @@ timer_next_ms(Timer *ts, Size n, i64 now)
 // A transient connection failure doubles its own delay, capped by the safety
 // net. Nothing here touches the sync child's backoff.
 static void
-daemon_conn_retry(Daemon *d, Conn *c, i64 now)
+daemon_conn_retry(Daemon *d, ConnSlot *c, i64 now)
 {
 	i64 cap = d->safety_net_ms;
 	i64 delay = MIN(c->backoff_ms, cap);
@@ -284,7 +284,7 @@ daemon_conn_retry(Daemon *d, Conn *c, i64 now)
 }
 
 static void
-daemon_conn_release(Daemon *d, Conn *c)
+daemon_conn_release(Daemon *d, ConnSlot *c)
 {
 	if (!c->active) {
 		return;
@@ -300,7 +300,7 @@ daemon_conn_release(Daemon *d, Conn *c)
 static void
 daemon_conn_harvest(Daemon *d, Size i, i64 now)
 {
-	Conn *c = &d->cons[i];
+	ConnSlot *c = &d->cons[i];
 	if (!c->active) {
 		return;
 	}
@@ -339,19 +339,19 @@ daemon_conn_harvest(Daemon *d, Size i, i64 now)
 static void
 daemon_conn_start(Daemon *d, Arena scratch, Size i, i64 now)
 {
-	Conn *c = &d->cons[i];
+	ConnSlot *c = &d->cons[i];
 	Target *t = d->tgt;
 	ASSERT(!c->active && !d->stop);
 	c->retry_armed = false;
 	c->goodbye = false;
 	c->stable_armed = false;
 	c->up = false;
-	OsConn conn = {0};
-	if (!os_conn_connect(&conn, t->host, t->port, scratch, d->tls[i])) {
-		Str why = os_conn_err(&conn);
+	Conn conn = {0};
+	if (!conn_connect(&conn, t->host, t->port, scratch, d->tls[i])) {
+		Str why = conn_err(&conn);
 		log(d->eout, LOG_WARN, S("IMAP `"), t->idle[i], S("`: "),
 			why.len > 0 ? why : S("cannot connect"));
-		os_conn_close(&conn);
+		conn_close(&conn);
 		daemon_conn_retry(d, c, now);
 		return;
 	}
@@ -367,7 +367,7 @@ daemon_conns_retry(Daemon *d, Arena scratch, i64 now)
 		return;
 	}
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		if (!c->active && c->retry_armed && now >= c->retry_ms) {
 			daemon_conn_start(d, scratch, i, now);
 		}
@@ -378,7 +378,7 @@ static void
 daemon_conns_tick(Daemon *d, i64 now)
 {
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		if (c->active) {
 			imap_con_tick(&c->con, now);
 			daemon_conn_harvest(d, i, now);
@@ -395,7 +395,7 @@ daemon_conns_stop(Daemon *d, i64 now)
 		return;
 	}
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		if (!c->active) {
 			c->retry_armed = false;
 			continue;
@@ -421,7 +421,7 @@ static void
 daemon_conns_ready(Daemon *d, OsPoll *set, i64 now)
 {
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		if (set[POLL_CON + i].rev && c->active) {
 			imap_con_ready(&c->con, now);
 			daemon_conn_harvest(d, i, now);
@@ -435,7 +435,7 @@ daemon_conns_next_ms(Daemon *d, i64 now)
 {
 	i64 next = -1;
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		i64 ms;
 		if (c->active) {
 			ms = imap_con_next_ms(&c->con, now);
@@ -537,11 +537,11 @@ static bool
 daemon_child_done(Daemon *d, i64 now, Str cause)
 {
 	u8 num[24], dur[24];
-	int raw = 0;
-	if (!os_wait(d->child_pid, &raw)) {
+	OsWait w = os_wait(d->child_pid);
+	if (!w.reaped) {
 		return false;
 	}
-	int status = os_status_code(raw);
+	int status = w.code;
 	i64 ms = (now > d->child_start_ms) ? now - d->child_start_ms : 0;
 	log(d->eout, (status == 0) ? LOG_INFO : LOG_WARN,
 		S("sync child: "), cause, S(" with status "),
@@ -675,7 +675,7 @@ daemon_pollset(Daemon *d, OsPoll *set)
 	}
 	ASSERT(d->ncons <= MAX_CONS);
 	for (Size i = 0; i < d->ncons; ++i) {
-		Conn *c = &d->cons[i];
+		ConnSlot *c = &d->cons[i];
 		OsPoll *p = &set[POLL_CON + i];
 		if (c->active) {
 			imap_con_poll(&c->con, p);
@@ -732,8 +732,7 @@ daemon_loop(Daemon *d, Arena mem)
 		if (d->stop && (d->nopen == 0 || d->force)) {
 			if (d->child_pid) {
 				os_kill(d->child_pid, OS_SIG_KILL);
-				int status = 0;
-				(void)os_wait(d->child_pid, &status);
+				(void)os_wait(d->child_pid);
 				d->child_pid = 0;
 				d->dirty = false;
 				--d->nopen;
@@ -747,7 +746,7 @@ daemon_loop(Daemon *d, Arena mem)
 static int
 daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds cmds)
 {
-	TlsSlots tls = os_tls_init(eout, t->ca_file, &ctx->mem, t->nidle);
+	TlsSlots tls = tls_init(eout, t->ca_file, &ctx->mem, t->nidle);
 	if (!tls.ok) {
 		return 1;
 	}
@@ -771,11 +770,11 @@ daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds c
 	timer_arm(&d.timers[TIMER_SAFETY_NET], os_now_ms(), d.safety_net_ms);
 	watch_start(watch);
 	ASSERT(t->nidle <= MAX_CONS);
-	d.cons = arena_array(&ctx->mem, Conn, t->nidle);
+	d.cons = arena_array(&ctx->mem, ConnSlot, t->nidle);
 	d.ncons = t->nidle;
 	i64 now = os_now_ms();
 	for (Size i = 0; i < d.ncons; ++i) {
-		d.cons[i] = (Conn){ .backoff_ms = t->retry_backoff_ms,
+		d.cons[i] = (ConnSlot){ .backoff_ms = t->retry_backoff_ms,
 			.ca_file = t->ca_file };
 		daemon_conn_start(&d, ctx->mem, i, now);
 	}

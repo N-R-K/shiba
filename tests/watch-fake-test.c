@@ -105,46 +105,46 @@ os_lock_acquire(Arena scratch, Str dir, Str path, Str channel)
 }
 
 static OsIo
-os_conn_read(OsConn *c, u8 *buf, Size len)
+conn_read(Conn *c, u8 *buf, Size len)
 {
 	return os_read(c->fd, buf, len);
 }
 
 static OsIo
-os_conn_write(OsConn *c, u8 *buf, Size len)
+conn_write(Conn *c, u8 *buf, Size len)
 {
 	return os_write(c->fd, buf, len, OS_WRITE_NONBLOCK);
 }
 
 static void
-os_conn_close(OsConn *c)
+conn_close(Conn *c)
 {
 	os_close(c->fd);
 	c->fd = -1;
 }
 
 static u8
-os_conn_want(const OsConn *c, bool write_pending)
+conn_want(const Conn *c, bool write_pending)
 {
 	(void)c;
 	return write_pending ? OS_WRITE : OS_READ;
 }
 
 static Str
-os_conn_err(const OsConn *c)
+conn_err(const Conn *c)
 {
 	(void)c;
 	return (Str){0};
 }
 
-static OsConn
-os_conn_open(int fd)
+static Conn
+conn_open(int fd)
 {
-	return (OsConn){ .fd = fd, .kind = OS_CONN_PLAIN };
+	return (Conn){ .fd = fd, .kind = CONN_PLAIN };
 }
 
 static bool
-os_conn_connect(OsConn *c, Str host, u16 port, Arena scratch, OsConnTls *slot)
+conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 {
 	(void)c;
 	(void)host;
@@ -187,20 +187,20 @@ fake_reset(void)
 	read_fail = false;
 }
 
-static int
+static OsWatchInit
 os_watch_init(void)
 {
 	++ninit;
-	return fake_fd;
+	return (OsWatchInit){ .fd = fake_fd };
 }
 
-static int
+static OsWatchAdd
 os_watch_add(int fd, Str path, bool follow)
 {
 	(void)fd;
 	(void)path;
 	(void)follow;
-	return next_wd++;
+	return (OsWatchAdd){ .wd = next_wd++ };
 }
 
 static void
@@ -236,12 +236,6 @@ static void
 os_watch_close(int fd)
 {
 	(void)fd;
-}
-
-static Str
-os_watch_err(void)
-{
-	return S("fake watcher failure");
 }
 
 static const char root_tmpl[] = "/tmp/shiba-fake-XXXXXX";

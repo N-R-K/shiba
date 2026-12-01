@@ -1,5 +1,5 @@
 // Scripted-server tests for the IMAP session state machine. The real POSIX layer
-// supplies os_read/os_write/os_close and the plain OsConn, a socketpair is the
+// supplies os_read/os_write/os_close and the plain Conn, a socketpair is the
 // transport, and a fake `now` drives the deadlines: no TLS, DNS, or sleeping.
 #define main shiba_test_main
 #include "../main_posix.c"
@@ -40,7 +40,7 @@ server_open_log(Server *s, Str user, Str pass, Str mailbox, Out *log)
 	fcntl(s->sv[0], F_SETFL, O_NONBLOCK);
 	s->now = 0;
 	s->nolog = out_mem_create(NULL, 0);
-	imap_con_start(&s->con, os_conn_open(s->sv[0]), user, pass, mailbox,
+	imap_con_start(&s->con, conn_open(s->sv[0]), user, pass, mailbox,
 		log, s->now);
 	return true;
 }
@@ -777,10 +777,10 @@ test_close_wipes(void)
 static void
 test_connect_timeout(void)
 {
-	OsConnTls t = {0};
+	ConnTls t = {0};
 	t.fd = -1;
 	t.connect_deadline = 0;
-	OsConn c = { .fd = -1, .kind = OS_CONN_TLS, .impl = &t };
+	Conn c = { .fd = -1, .kind = CONN_TLS, .impl = &t };
 	Out log = {0};
 	ImapCon con;
 	imap_con_start(&con, c, S("u"), S("p"), S("INBOX"), &log, 0);

@@ -31,11 +31,11 @@ fake_ssl_write(mbedtls_ssl_context *ssl, const unsigned char *buf, size_t len)
 int
 main(void)
 {
-	OsConnTls t = { .fd = 1, .tcp_done = true, .tls_done = true };
-	OsConn c = { .fd = 1, .kind = OS_CONN_TLS, .impl = &t };
+	ConnTls t = { .fd = 1, .tcp_done = true, .tls_done = true };
+	Conn c = { .fd = 1, .kind = CONN_TLS, .impl = &t };
 	u8 buf[1];
 
-	OsIo r = os_conn_read(&c, buf, sizeof buf);
+	OsIo r = conn_read(&c, buf, sizeof buf);
 	if (r.err != OS_IO_AGAIN || read_calls != TLS_MAX_RETRIES
 	    || t.rwant != (OS_READ | OS_WRITE)) {
 		fprintf(stderr, "FAIL read ticket flood: %d calls, err %d\n",
@@ -43,7 +43,7 @@ main(void)
 		return 1;
 	}
 
-	OsIo w = os_conn_write(&c, buf, sizeof buf);
+	OsIo w = conn_write(&c, buf, sizeof buf);
 	if (w.err != OS_IO_AGAIN || write_calls != TLS_MAX_RETRIES
 	    || t.wwant != OS_WRITE) {
 		fprintf(stderr, "FAIL write ticket flood: %d calls, err %d\n",

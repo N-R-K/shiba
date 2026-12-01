@@ -163,11 +163,12 @@ watch_add(Watch *w, Str path, WatchKind kind, bool follow)
 		w->degraded = true;
 		return false;
 	}
-	int wd = os_watch_add(w->fd, path, follow);
+	OsWatchAdd a = os_watch_add(w->fd, path, follow);
+	int wd = a.wd;
 	if (wd < 0) {
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot watch `"), path,
-				S("`: "), os_watch_err());
+				S("`: "), a.err);
 		}
 		w->degraded = true;
 		return false;
@@ -373,11 +374,12 @@ watch_rebuild(Watch *w, Str reason)
 		os_watch_close(w->fd);
 		w->fd = -1;
 	}
-	w->fd = os_watch_init();
+	OsWatchInit wi = os_watch_init();
+	w->fd = wi.fd;
 	if (w->fd < 0) {
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot start: "),
-				os_watch_err());
+				wi.err);
 		}
 		w->degraded = true;
 		w->retry = true;
@@ -394,11 +396,12 @@ watch_start(Watch *w)
 	w->degraded = false;
 	w->retry = false;
 	w->pool_rebuilt = false;
-	w->fd = os_watch_init();
+	OsWatchInit wi = os_watch_init();
+	w->fd = wi.fd;
 	if (w->fd < 0) {
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot start: "),
-				os_watch_err());
+				wi.err);
 		}
 		w->degraded = true;
 		w->retry = true;
@@ -551,11 +554,12 @@ watch_tick(Watch *w)
 	w->retry = false;
 	w->degraded = false;
 	if (w->fd < 0) {
-		w->fd = os_watch_init();
+		OsWatchInit wi = os_watch_init();
+		w->fd = wi.fd;
 		if (w->fd < 0) {
 			if (!w->degraded) {
 				log(w->eout, LOG_WARN, S("local watcher: cannot start: "),
-					os_watch_err());
+					wi.err);
 			}
 			w->degraded = true;
 			w->retry = true;

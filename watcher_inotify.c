@@ -3,8 +3,6 @@
 #include <errno.h>
 #include <sys/inotify.h>
 
-static Str oswatch_err = {0};
-
 static Str
 oswatch_reason(int err)
 {
@@ -21,17 +19,15 @@ oswatch_reason(int err)
 	}
 }
 
-static int
+static OsWatchInit
 os_watch_init(void)
 {
 	int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-	if (fd < 0) {
-		oswatch_err = oswatch_reason(errno);
-	}
-	return fd;
+	return (OsWatchInit){ .fd = fd,
+		.err = (fd < 0) ? oswatch_reason(errno) : (Str){0} };
 }
 
-static int
+static OsWatchAdd
 os_watch_add(int fd, Str path, bool follow)
 {
 	u32 mask = IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE |
@@ -40,10 +36,8 @@ os_watch_add(int fd, Str path, bool follow)
 		mask |= IN_DONT_FOLLOW;
 	}
 	int wd = inotify_add_watch(fd, (char *)path.s, mask);
-	if (wd < 0) {
-		oswatch_err = oswatch_reason(errno);
-	}
-	return wd;
+	return (OsWatchAdd){ .wd = wd,
+		.err = (wd < 0) ? oswatch_reason(errno) : (Str){0} };
 }
 
 static void
@@ -121,10 +115,4 @@ static void
 os_watch_close(int fd)
 {
 	close(fd); // never retried: on Linux the fd is gone either way
-}
-
-static Str
-os_watch_err(void)
-{
-	return oswatch_err;
 }

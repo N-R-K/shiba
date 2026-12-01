@@ -24,7 +24,8 @@ symbols are `static`. Test and fuzz binaries are separate entry points; those
 that need the real platform include `main_posix.c` under
 `#define main shiba_test_main`.
 
-`core.c` knows only the `os_*` API it declares — no stdio, malloc or libc I/O.
+`core.c` knows only the seam it declares (`os_*`, `conn_*`, `tls_init`) — no
+stdio, malloc or libc I/O.
 `tls.c` alone touches Mbed TLS; `watcher_inotify.c` alone touches inotify.
 `pass.c` owns password loading; the one long-lived copy is a locked page owned
 by the platform layer.
@@ -53,11 +54,12 @@ and drops the rest. Logging is `log(out, LOG_*, S(...), ...)` over an `Out`,
 gated by its `lvl` bitmask, which `--log-lvl` sets. Log outcomes, no raw protocol
 bytes, mail, or credentials; sanitized ALERT text is the explicit exception.
 
-The platform seam (`core.c`, the `os_*` block) is the whole porting surface, and
-only the POSIX implementation exists. It is non-blocking throughout: `OsIo` with
-`OK`/`AGAIN`/`EOF`/`ERR`, `os_poll` with a millisecond timeout, deadlines as
-absolute `os_now_ms` milliseconds, signals on a self-pipe in the poll set, child
-spawn/wait/kill, TLS connection wrappers and `os_watch_*`.
+The platform seam (`core.c`, the `os_*` and `conn_*` declarations plus
+`tls_init`) is the whole porting surface, and only the POSIX implementation
+exists. It is non-blocking throughout: `OsIo` with `OK`/`AGAIN`/`EOF`/`ERR`,
+`os_poll` with a millisecond timeout, deadlines as absolute `os_now_ms`
+milliseconds, signals on a self-pipe in the poll set, child spawn/wait
+(`OsWait`)/kill, TLS connection wrappers and `os_watch_*`.
 
 `Watch` (`watch.c`) holds a fixed pool of Maildir directory watches; events from
 `os_watch_*` drive rescan and rebuild. The configured root's symlink is followed
