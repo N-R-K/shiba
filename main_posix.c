@@ -141,7 +141,6 @@ os_poll(OsPoll *set, Size n, i64 timeout_ms)
 	return r;
 }
 
-// The self-pipe the handler writes one byte to
 static int sigpipe[2] = { -1, -1 };
 
 // async-signal-safe: save errno, write one byte, restore errno. The byte is the

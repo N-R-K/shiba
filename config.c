@@ -1,19 +1,16 @@
-// shiba configuration. Included by shiba.c after core.c, never compiled on its
-// own. The INI parser is here; the schema that reads it and the target it
-// produces sit next to it under their own banner.
+// shiba configuration: included by shiba.c, never compiled on its own.
 //
-// The parser only narrows spans over the text it is given: it never writes,
-// never allocates, never copies and never assumes a NUL. Keys, section names
-// and values come back as written, so case folding and escape decoding are the
-// schema's business.
+// the parser only narrows spans over the text it is given: never writes,
+// allocates, copies or assumes a NUL. Keys, section names and values come back
+// as written; case folding and escape decoding are the schema's business.
 
 //////////////////// INI parser
 
 typedef enum {
 	CFG_INI_ERR = -1, // malformed; see err_line and lineno
 	CFG_INI_DONE,
-	CFG_INI_SEC,      // a section header; see section
-	CFG_INI_KV,       // a key and a value; see key and val
+	CFG_INI_SEC,
+	CFG_INI_KV,
 } CfgIniType;
 
 typedef struct {
@@ -38,13 +35,13 @@ cfg_ini_next(CfgIni *in)
 		in->text = str_shave_head(in->text, MIN(nl + 1, in->text.len));
 		line = str_trim(line, blanks);
 		if (line.len == 0) {
-			continue; // blank line
+			continue;
 		}
 		in->err_line = line;
 
 		if (str_match(line, S(";"), STR_MATCH_PREFIX) ||
 		    str_match(line, S("#"), STR_MATCH_PREFIX)) {
-			continue; // comment, whole lines only
+			continue; // whole lines only
 		} else if (str_match(line, S("["), STR_MATCH_PREFIX)) {
 			// `[x`, `[]` and `[x] junk` are malformed; the name is kept
 			// verbatim, so it may hold a NUL or a `:`
@@ -58,11 +55,11 @@ cfg_ini_next(CfgIni *in)
 		// the first separator wins, so a value may hold `=` and `:`
 		Size sep = str_endex_set(line, S("=:"));
 		if (sep == line.len) {
-			return CFG_INI_ERR; // not a key/value line
+			return CFG_INI_ERR;
 		}
 		Str key = str_trim_end(str_grab_head(line, sep), blanks);
 		if (key.len == 0) {
-			return CFG_INI_ERR; // empty key
+			return CFG_INI_ERR;
 		}
 		Str val = str_trim_start(str_shave_head(line, sep + 1), blanks);
 		// unquoting is span arithmetic, and only the outer quotes
@@ -110,14 +107,13 @@ cfg_decode(Arena *a, Str s)
 
 //////////////////// Schema
 
-// The keys of the file, in groups: the shared ones come first, which `[general]`
-// and any target may set, then the ones only a target may. CFG_KEYS holds one
-// row per key, in this same order, and is indexed by it.
+// shared keys first ([general] or a target), then target-only; CFG_KEYS holds
+// one row per key in that order and is indexed by it.
 typedef enum {
 	K_SAFETY_NET, K_DEBOUNCE, K_DEBOUNCE_MAX, K_COOLDOWN, K_MBSYNC_TIMEOUT,
-	K_RETRY_BACKOFF, K_LOCK_DIR, // shared, allowed in [general] and a target
+	K_RETRY_BACKOFF, K_LOCK_DIR,
 	K_HOST, K_USER, K_PASSWORD_FILE, K_PASSWORD_COMMAND, K_PORT,
-	K_MBSYNC_CHANNEL, K_MAILDIR, K_IDLE, K_MBSYNC_CONFIG, K_CA_FILE, // target only
+	K_MBSYNC_CHANNEL, K_MAILDIR, K_IDLE, K_MBSYNC_CONFIG, K_CA_FILE,
 	K_COUNT
 } CfgKey;
 
@@ -195,16 +191,15 @@ static CfgLoad cfg_finalize(Arena *a, Out *eout, Str path, CfgRead *gen, CfgRead
 // Every error about one target opens with it.
 #define CFG_TGT(NAME) S("target `"), (NAME), S("`: ")
 
-// Log `path:line: msg...` at `lvl`; a `line` of 0 means the problem is about the
-// file as a whole and gets no prefix, and `str_from_i64` prints the number. The
-// pieces go straight into the buffered log, which already is the buffer: writing
-// is concatenation, so none of this is built in a buffer of our own first.
+// Log `path:line: msg...` at `lvl`; line 0 is file-wide and gets no prefix.
+// Pieces go straight into the buffered log, which already is the buffer:
+// writing is concatenation, so nothing is built in a second buffer.
 static void
 cfg_log(Out *eout, LogLVL lvl, Str path, Size line, Str *sv, Size n)
 {
 	u8 number[24];
 	LOG_BLOCK(eout, lvl) {
-		if (line > 0) { // `path:line: `
+		if (line > 0) {
 			out_str(eout, path);
 			out_str(eout, S(":"));
 			out_str(eout, str_from_i64(number, SIZEOF(number), line));
@@ -216,8 +211,7 @@ cfg_log(Out *eout, LogLVL lvl, Str path, Size line, Str *sv, Size n)
 	}
 }
 
-// An error stops the load, so the failed result carries nothing: the reason has
-// been logged, and the caller only has to know that the load failed.
+// failed result carries nothing; the reason is already logged
 static CfgLoad
 cfg_fail(Out *eout, Str path, Size line, Str *sv, Size n)
 {
@@ -278,7 +272,7 @@ cfg_duration(Str s)
 	return ret;
 }
 
-// Where a duration goes. Only the shared keys are durations.
+// only the shared keys are durations
 static i64 *
 cfg_duration_field(Target *t, CfgKey k)
 {
@@ -294,9 +288,8 @@ cfg_duration_field(Target *t, CfgKey k)
 	}
 }
 
-// The built-in default durations, as the milliseconds they are. A default is
-// a value that is set, not a string that is parsed, so it never reaches
-// `cfg_duration` and validation cannot fail it.
+// built-in defaults are milliseconds, set rather than parsed, so validation
+// cannot reject them
 static i64
 cfg_duration_default(CfgKey k)
 {
@@ -391,13 +384,12 @@ cfg_load(Arena *a, Out *eout, Str path, Str text, Str want)
 			continue;
 		}
 
-		// CFG_INI_KV
 		if (in.section.s == NULL) {
 			return cfg_fail(eout, path, in.lineno,
 				S("key `"), in.key, S("` outside any section"));
 		}
 		if (cur == NULL) {
-			continue; // a section this load does not care about
+			continue;
 		}
 		CfgKey k = cfg_key(in.key);
 		if (k == K_COUNT) {
@@ -469,7 +461,7 @@ cfg_finalize(Arena *a, Out *eout, Str path, CfgRead *gen, CfgRead *tgt, Size tgt
 
 	for (Size i = 0; i < ARRLEN(REQUIRED); ++i) {
 		CfgKey k = REQUIRED[i];
-		if (m[k].val.s == NULL) { // no section wrote it
+		if (m[k].val.s == NULL) {
 			return cfg_fail(eout, path, tgt_line, CFG_TGT(want),
 				S("`"), CFG_KEYS[k].name, S("` is required"));
 		}
@@ -515,7 +507,7 @@ cfg_finalize(Arena *a, Out *eout, Str path, CfgRead *gen, CfgRead *tgt, Size tgt
 	// the shared keys up to retry_backoff are the durations; lock_dir is not
 	for (CfgKey k = K_SAFETY_NET; k <= K_RETRY_BACKOFF; ++k) {
 		i64 *field = cfg_duration_field(&ret.tgt, k);
-		*field = cfg_duration_default(k); // only a written one is parsed
+		*field = cfg_duration_default(k);
 		if (m[k].val.s == NULL) {
 			continue;
 		}

@@ -37,7 +37,6 @@ cli_error(Out *eout, Str *sv, Size n)
 }
 #define cli_error(O, ...) cli_error((O), (Str []){  __VA_ARGS__ }, ARRLEN((Str []){ __VA_ARGS__ }))
 
-// Apply a comma separated list of log levels. Returns the exit status.
 static int
 log_lvl_apply(Out *eout, Str list)
 {
@@ -202,29 +201,27 @@ enum {
 	CONN_STABLE_MS = 60 * 1000,
 	// How long a child gets to die from SIGTERM before SIGKILL.
 	KILL_GRACE_MS = 4 * 1000,
-	// The timers the loop scans. The connections add their own slots (one
-	// renewal and one read deadline each) when they land.
+	// connections add their own renewal and read-deadline slots when they land
 	TIMER_GRACE = 0, TIMER_SAFETY = 1, TIMER_CHILD = 2, TIMER_KILL = 3,
 	TIMER_QUIET = 4, TIMER_DEBOUNCE_MAX = 5, TIMER_COOLDOWN = 6,
 	TIMER_RETRY = 7, TIMER_SAFETY_NET = 8,
 	N_TIMERS = 9,
 };
 
-// What the loop owns. No registry, no callbacks, no userdata: one struct and a
-// fixed dispatch order over the components that exist.
+// no registry, no callbacks, no userdata: one struct, fixed dispatch order
 typedef struct {
 	Out  *eout;
 	int   sigfd;   // the self-pipe's read end
-	Watch *watch;  // the local watcher and its fixed table
+	Watch *watch;
 	Target *tgt;   // borrowed connection settings
 	Str   pass;    // borrowed, one locked page shared by every connection
 	Conn *cons; Size ncons; // one per configured mailbox, fixed for the loop
 	OsConnTls **tls; // one carved TLS slot per configured mailbox
 	Cmds  cmds;
 	bool  dirty;   // local changes waiting for the trigger layer
-	bool  pending;  // a sync run is owed
+	bool  pending;
 	bool  safety;  // the safety net is due: retry_backoff must not hold it
-	bool  debouncing; // a quiet deadline is running
+	bool  debouncing;
 	Size  failures; // consecutive failed runs
 	i64   debounce_ms, debounce_max_ms, cooldown_ms;
 	i64   backoff_ms, backoff_base_ms, safety_net_ms;
@@ -240,7 +237,6 @@ typedef struct {
 	Timer timers[N_TIMERS];
 } Daemon;
 
-// the signal pipe, the watcher, then one slot per configured mailbox
 enum { POLL_SIG = 0, POLL_WATCH = 1, POLL_CON = 2 };
 
 static void
@@ -300,8 +296,7 @@ daemon_conn_release(Daemon *d, Conn *c)
 	--d->nopen;
 }
 
-// Harvest observed changes and terminal states. A reconnect is not itself a
-// change: only facts the session saw can reach the channel's dirty flag.
+// a reconnect is not itself a change: only facts the session saw can set dirty
 static void
 daemon_conn_harvest(Daemon *d, Size i, i64 now)
 {
@@ -592,7 +587,7 @@ daemon_signal(Daemon *d, i64 now, int signo)
 	}
 }
 
-// Drain the self-pipe: one byte per event, a signal number or 0 for SIGCHLD.
+// one byte per event: a signal number, or 0 for SIGCHLD
 static int
 daemon_signals(Daemon *d, i64 now)
 {
@@ -712,7 +707,7 @@ daemon_loop(Daemon *d, Arena mem)
 			return 1;
 		}
 		if (r == OS_POLL_INTR) {
-			continue; // a signal: go round and look
+			continue;
 		}
 		now = os_now_ms(); // the wait may have been long
 		// fixed order: signals first, so a shutdown is honored before more
@@ -726,7 +721,6 @@ daemon_loop(Daemon *d, Arena mem)
 		daemon_timers(d, now);
 		daemon_conns_stop(d, now);
 		daemon_conns_tick(d, now);
-		// fixed order: signals first, then timers, then the ready fds
 		if (set[POLL_WATCH].rev & OS_READ) {
 			watch_drain(d->watch);
 		}
@@ -734,8 +728,7 @@ daemon_loop(Daemon *d, Arena mem)
 		// fds can set dirty; handling it here stops the next poll from sleeping on it
 		daemon_pending(d, now);
 		daemon_child_begin(d, now);
-		// the loop ends once a shutdown has been asked for and nothing is left
-		// to tell goodbye, or the grace period has run out
+		// shutdown complete: every component said goodbye, or grace expired
 		if (d->stop && (d->nopen == 0 || d->force)) {
 			if (d->child_pid) {
 				os_kill(d->child_pid, OS_SIG_KILL);

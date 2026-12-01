@@ -1,5 +1,5 @@
-// shiba portable core. Included by shiba.c, never compiled on its own.
-// No stdio, no malloc, no libc I/O: only bool, size and fixed-width types.
+// portable core: included by shiba.c, never compiled alone
+// no stdio, malloc or libc I/O: only bool, size and fixed-width types
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -14,9 +14,8 @@
 #define MIN(A, B)       ((A) < (B) ? (A) : (B))
 #define MAX(A, B)       ((A) > (B) ? (A) : (B))
 #ifdef __GNUC__
-	// when debugging, use gcc/clang and compile with
-	// `-fsanitize=undefined -fsanitize-trap=undefined`
-	// it'll trap if an unreachable code-path is ever reached.
+	// gcc/clang with -fsanitize=undefined -fsanitize-trap=undefined
+	// traps unreachable paths while debugging
 	#define ASSERT(X)  ((X) ? (void)0 : __builtin_unreachable())
 #else
 	#define ASSERT(X)  ((void)0)
@@ -53,7 +52,7 @@ static const struct { Str name; LogLVL lvl; } LOG_MAP[] = {
 	{ SC("info"),  LOG_INFO,  },
 	{ SC("debug"), LOG_DEBUG, },
 	{ SC("color"), LOG_COLOR, },
-	// special name
+	// `all` excludes color
 	{ SC("all"), (~0) & (~LOG_COLOR), },
 };
 
@@ -135,8 +134,7 @@ static i64 os_conn_next_ms(const OsConn *, i64 now);
 // Why the connection failed, as a clause owned by it; null before a failure.
 static Str os_conn_err(const OsConn *);
 static void os_conn_close(OsConn *);
-// Wrap an already open non-blocking fd as a plain connection. TLS connections
-// start at a host and port with `os_conn_connect` instead.
+// wrap an open non-blocking fd; TLS starts with os_conn_connect
 static OsConn os_conn_open(int fd);
 // Start a non-blocking implicit-TLS connection to `host`:`port`, verifying
 // with `ca_file` when non-empty. False only when the attempt cannot start;
@@ -202,7 +200,6 @@ enum {
 	PASS_MAX = 4096, PASS_WARN_MS = 10 * 1000, PASS_DEADLINE_MS = 60 * 1000,
 };
 
-// Terminate the process immediately with `status`.
 static _Noreturn void os_exit(int status);
 
 // What the platform hands the application: the process wide arena and the
@@ -214,8 +211,7 @@ typedef struct {
 	Str secure;
 	// null on success; otherwise a short reason clause for shiba_run to log
 	Str secure_err;
-	// one field per variable, named after it. An unset variable has a null
-	// `s` (with len 0); a variable set to an empty value has a non-null `s`
+	// unset: null `s` (len 0); set empty: non-null `s`
 	struct {
 		Str NO_COLOR;
 		Str XDG_CONFIG_HOME;
@@ -224,8 +220,7 @@ typedef struct {
 	} env;
 } AppCtx;
 
-// The shared string helpers are defined below with the rest of `Str`; declare
-// them here so the path expander can live next to the context it reads.
+// forward declarations so home_expand stays next to AppCtx
 enum {
 	STR_MATCH_NOCASE = 1 << 0,
 	STR_MATCH_PREFIX = 1 << 1,
@@ -254,8 +249,7 @@ home_expand(Arena *a, AppCtx *ctx, Str path)
 		.ok = true };
 }
 
-// Application entry point. `args` are the command line arguments without the
-// program name. Returns the process exit status.
+// args omit the program name; returns the process exit status
 static int shiba_run(AppCtx *ctx, Str *args, Size nargs);
 
 _Noreturn static void oom(void);
@@ -386,8 +380,7 @@ str_grab_tail(Str s, Size n)
 	return s;
 }
 
-// Shift s left by one byte and put ch at its end. Keep this loop here so a
-// rolling window does not open-code byte movement at the call site.
+// keep the shift here so rolling windows do not open-code it
 static void
 str_roll(Str s, u8 ch)
 {
@@ -459,8 +452,7 @@ str_match(Str s, Str match, unsigned flags)
 	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
 }
 
-// True when s starts with match (case per flags) and that token ends there:
-// at the end of s or at a SP.
+// token ends at s.len or a SP
 static bool
 str_match_tok(Str s, Str match, unsigned flags)
 {
@@ -656,7 +648,6 @@ str_to_cstr(Str s, Arena *a)
 	return (char *)ret;
 }
 
-// True when s is non-empty and every byte is an ASCII digit.
 static bool
 str_is_digits(Str s)
 {
@@ -693,7 +684,7 @@ static I64Read str_to_i64(Str s)
 		}
 		i64 d = s.s[i] - '0';
 		if (ret.n > (INT64_MAX - d) / 10) {
-			return ret; // would overflow
+			return ret;
 		}
 		ret.n = (ret.n * 10) + d;
 	}
@@ -917,8 +908,8 @@ opt_next(OptCtx *opt)
 	if (opt->cur.len == 0) {
 		Str flag = opt->args[0];
 		++opt->args; --opt->nargs;
-		if (str_eq(flag, S("--"))) { // stop
-			return 0; // consumes "--"
+		if (str_eq(flag, S("--"))) {
+			return 0;
 		} else if (str_match(flag, S("--"), STR_MATCH_PREFIX) && flag.len > 2) {
 			StrPair c = str_chop(flag, '=');
 			opt->flag = c.head;
@@ -927,11 +918,11 @@ opt_next(OptCtx *opt)
 		} else if (str_match(flag, S("-"), STR_MATCH_PREFIX) && flag.len > 1) {
 			opt->cur = str_shave_head(flag, 1);
 			goto shortopt;
-		} else { // non flag, stop
-			--opt->args; ++opt->nargs; // unconsume
+		} else {
+			--opt->args; ++opt->nargs;
 			return 0;
 		}
-	} else { // chained short
+	} else {
 shortopt:
 		opt->shortopt_buf[0] = '-';
 		opt->shortopt_buf[1] = opt->cur.s[0];

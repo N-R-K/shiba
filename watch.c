@@ -299,7 +299,7 @@ watch_walk(Watch *w, int fd, Str path, bool report)
 		    (maildir && (str_eq(name, S("new")) ||
 		                 str_eq(name, S("cur")) ||
 		                 str_eq(name, S("tmp"))))) {
-			continue; // symlinks, files and a Maildir's special directories
+			continue;
 		}
 		int cfd = openat(fd, de->d_name,
 			O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
