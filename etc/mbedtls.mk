@@ -27,6 +27,8 @@ MBEDTLS_LIBS     = $(MBEDTLS_DEP) \
                    $(MBEDTLS_PREFIX)/lib/libmbedcrypto.a \
                    $(MBEDTLS_PREFIX)/lib/libtfpsacrypto.a
 
+MBEDTLS_BUILD_TYPE = Release
+
 .PHONY: mbedtls mbedtls-clean mbedtls-distclean
 
 mbedtls: $(MBEDTLS_DEP)
@@ -123,7 +125,7 @@ $(MBEDTLS_DEP): $(MBEDTLS_SOURCE)/.extracted
 		     cat $(MBEDTLS_BUILD)/$$name.log >&2; exit 1; }; \
 	}; \
 	step configure cmake -S $(MBEDTLS_SOURCE) -B $(MBEDTLS_BUILD) \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE=$(MBEDTLS_BUILD_TYPE) \
 		-DCMAKE_C_COMPILER=$(CC) \
 		-DCMAKE_INSTALL_PREFIX=$(abspath $(MBEDTLS_PREFIX)) \
 		-DCMAKE_INSTALL_LIBDIR=lib \
