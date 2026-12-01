@@ -7,6 +7,8 @@ Design context: [docs/AGENTS.md](docs/AGENTS.md) — architecture decisions, inv
 
 Keep `README.md` slop-free and end-user friendly: a short working setup, the gist, and links to the manpages; no implementation detail or exhaustive option dumps.
 
+README and manpages are user facing docs, need to be updated if any of the user facing behavior changes.
+
 Style: C11/NRK conventions first; [skeeto-style](.agents/skills/skeeto-style/SKILL.md) is a fallback where NRK leaves a question unsettled. Details: [.agents/skills/nrk-style/SKILL.md](.agents/skills/nrk-style/SKILL.md).
 
 ## Unity build

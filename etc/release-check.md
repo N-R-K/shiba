@@ -1,0 +1,4 @@
+- update year in source code copyright notices, man pages etc
+- update version string in code
+- create a commit with the message: "release v{N}"
+- create an *annotated* tag, same message as above
