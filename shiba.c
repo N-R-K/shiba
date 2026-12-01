@@ -798,7 +798,7 @@ shiba_run(AppCtx *ctx, Str *args, Size nargs)
 #ifdef DEBUG
 	eout->lvl |= LOG_DEBUG;
 #endif
-	if (os_isatty(eout->fd) && ctx->env.NO_COLOR.len == 0) {
+	if (ctx->stderr_isatty && ctx->env.NO_COLOR.len == 0) {
 		eout->lvl |= LOG_COLOR;
 	}
 

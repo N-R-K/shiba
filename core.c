@@ -60,8 +60,6 @@ typedef struct { u8 *buf, *off, *end; int fd; int err; LogLVL lvl; } Out;
 
 ////////////// Platform API
 
-// True if fd is a terminal.
-static bool os_isatty(int fd);
 // Read all of `path` into `a`. The text borrows from the arena.
 typedef enum {
 	OS_FILE_OK,
@@ -213,6 +211,7 @@ static _Noreturn void os_exit(int status);
 // the core never has to look at a NUL terminated string.
 typedef struct {
 	Arena mem;
+	bool stderr_isatty;
 	// platform-created locked page, at least PASS_MAX bytes, never freed in-process
 	Str secure;
 	// null on success; otherwise a short reason clause for shiba_run to log

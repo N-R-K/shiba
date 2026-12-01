@@ -559,15 +559,6 @@ script_dirty(Size poll)
 	dirty_polls[ndirty_polls++] = poll;
 }
 
-static bool tty;
-
-static bool
-os_isatty(int fd)
-{
-	(void)fd;
-	return tty;
-}
-
 _Noreturn static void
 os_exit(int status)
 {
@@ -648,7 +639,6 @@ plat_reset(void)
 	sig_eof = false;
 	signal_fail = false;
 	write_fail = false;
-	tty = false;
 	sig_clear();
 	sig_push(SIGTERM);
 	nkills = spawns = waits = 0;
@@ -853,9 +843,8 @@ run_color_cases(void)
 		ctx.env.HOME = str_from_cstr("/h");
 		ctx.env.NO_COLOR = str_from_cstr(COLOR_CASES[i].NO_COLOR);
 
-		tty = true;
+		ctx.stderr_isatty = true;
 		int status = shiba_run(&ctx, args, ARRLEN(args));
-		tty = false;
 		++cases;
 
 		bool color = contains(cap_str(2), "\033[1;"); // any colorized level

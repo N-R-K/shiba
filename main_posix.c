@@ -310,12 +310,6 @@ os_kill(OsPid pid, OsSignal sig)
 	(void)kill(-(pid_t)pid, signo);
 }
 
-static bool
-os_isatty(int fd)
-{
-	return isatty(fd);
-}
-
 static OsFile
 os_read_file(Arena *a, Str path)
 {
@@ -472,6 +466,7 @@ main(int argc, char **argv)
 	}
 
 	AppCtx ctx = {0};
+	ctx.stderr_isatty = isatty(2);
 	ctx.mem = arena_create(malloc(1 << 22), 1 << 22);
 	ctx.env.NO_COLOR = env_str("NO_COLOR");
 	ctx.env.XDG_CONFIG_HOME = env_str("XDG_CONFIG_HOME");

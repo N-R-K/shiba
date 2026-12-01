@@ -79,13 +79,6 @@ os_signal_init(void)
 	return -1;
 }
 
-static bool
-os_isatty(int fd)
-{
-	(void)fd;
-	return false;
-}
-
 static OsFile
 os_read_file(Arena *a, Str path)
 {

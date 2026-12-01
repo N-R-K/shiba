@@ -31,13 +31,6 @@ os_write(int fd, u8 *buf, Size len, u32 flags)
 	return (OsIo){ .err = OS_IO_OK, .n = len };
 }
 
-static bool
-os_isatty(int fd)
-{
-	(void)fd;
-	return false;
-}
-
 _Noreturn static void
 os_exit(int status)
 {
