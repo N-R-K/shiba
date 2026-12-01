@@ -1,6 +1,6 @@
 # MSI hash table (fixed-size, open addressing)
 
-When maximum entry count is known upfront or when indexing an existing dense array, use a power-of-two Mask-Step-Index table (keep load up to ~80%):
+When maximum entry count is known upfront or when indexing an existing dense array, use a power-of-two Mask-Step-Index table (keep load under 80%):
 
 ```c
 enum { MSI_EXP = 10 }; // 1024 slots

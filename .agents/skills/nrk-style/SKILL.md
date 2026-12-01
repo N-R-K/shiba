@@ -15,6 +15,7 @@ Load only what the task touches:
 - **[ref/base.md](ref/base.md)** — Base typedefs/macros and signed `Size` overflow checks. Load when writing bounds arithmetic or starting a new module.
 - **[ref/arena.md](ref/arena.md)** — The `Arena` bump allocator and its lifetime conventions. Load when writing allocators or managing scratch memory.
 - **[ref/sized-strings.md](ref/sized-strings.md)** — Counted `Str` slices and `str_*` helpers. Load when parsing or manipulating text.
+- **[ref/hashing.md](ref/hashing.md)** — Load for non-cryptographic hash function preferences.
 - **[ref/buffered-io.md](ref/buffered-io.md)** — `Out` buffered output, silent sinks, and fixed/arena-tail string builders. Load when formatting output or building strings.
 - **[ref/platfrom-layer.md](ref/platfrom-layer.md)** — Minimal `os_*` seams and zero-allocation `OptCtx` option parsing. Load when adding platform wrappers or CLI options.
 
