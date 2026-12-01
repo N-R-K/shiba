@@ -37,9 +37,10 @@ integers go into fixed caller-owned buffers (`str_from_i64`, `out_i64`). Seam
 paths and event names need `s[len] == 0`; use `str_to_cstr` for a copy.
 
 `Arena` is a bump allocator with no free, so its contents live as long as it
-does. Allocate with `arena_item`/`arena_array(_zero)`; running out calls `oom()`.
-`ctx->mem` is the process-wide arena: copy it (`Arena scratch = ctx->mem`) for
-anything that must not outlive a call.
+does. Allocate with `arena_item`/`arena_array(_zero)`; running out calls `oom()`,
+where `arena_item_soft` returns NULL instead. `ctx->mem` is the process-wide
+arena: copy it (`Arena scratch = ctx->mem`) for anything that must not outlive a
+call.
 
 `Out` is a buffered writer (`{ buf, off, end, fd, err, lvl }`) built by
 `out_create`, written with `out_str`/`out_strv`/`out_i64` and drained by
