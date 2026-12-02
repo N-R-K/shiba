@@ -385,17 +385,6 @@ str_grab_tail(Str s, Size n)
 	return s;
 }
 
-// keep the shift here so rolling windows do not open-code it
-static void
-str_roll(Str s, u8 ch)
-{
-	ASSERT(s.len > 0);
-	for (Size i = 1; i < s.len; ++i) {
-		s.s[i - 1] = s.s[i];
-	}
-	s.s[s.len - 1] = ch;
-}
-
 static bool
 str_eq(Str a, Str b)
 {

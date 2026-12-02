@@ -34,8 +34,8 @@ by the platform layer.
 
 `Str` (`core.c`) is a counted, non-NUL-terminated slice `{ u8 *s; Size len; }`
 with `Size` a signed `ptrdiff_t`; literals come from `S("...")`/`SC("...")`.
-Strings are borrowed unless `str_dup`/`str_cat` allocate them from an `Arena`;
-`str_roll` is the in-place exception. Production avoids printf-style formatting:
+Strings are borrowed unless `str_dup`/`str_cat` allocate them from an `Arena`.
+Production avoids printf-style formatting:
 integers go into fixed caller-owned buffers (`str_from_i64`, `out_i64`). Seam
 paths and event names need `s[len] == 0`; use `str_to_cstr` for a copy.
 

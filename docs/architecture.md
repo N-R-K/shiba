@@ -20,17 +20,18 @@ this way, not what the code says.
   `* n EXISTS`/`EXPUNGE`/`FETCH`, `* BYE`, untagged `OK`/`PREAUTH`, `ALERT`,
   temporary response codes and a literal over 64 KiB (`IMAP_EV_BIG_LIT`, drained
   by `imapcon.c` as a rate-limited warning). Every other response is discarded,
-  so no unneeded server text is interpreted. Across refills only fixed prefix/tail
-  buffers, the completed line (read by ALERT handling), and literal scanner state
-  (`lit_state`, `lit_left`, `saw_cr`, `state`) persist; session state belongs in
-  `imapcon.c`.
+  so no unneeded server text is interpreted. Across refills only a fixed prefix
+  buffer, the completed line (read by ALERT handling), and literal scanner state
+  (`lit_state`, `lit_count`, `lit_left`, `saw_cr`, `state`) persist; session
+  state belongs in `imapcon.c`.
 - Skipping is literal-aware: CRLF is data inside a literal, so an `{n}` marker
-  counts only at the exact end of a line and must survive refills. A recognized
-  marker whose count exceeds `INT32_MAX` is a protocol error, but the marker
-  check sees only the last 16 bytes; a count above 64 KiB only warns and
-  continues. Literal bytes are discarded in O(1) memory. Treating
-  literal-shaped text inside a quoted string as a literal desynchronizes the
-  stream, which is why the classifier never searches a line for a marker.
+  counts only at the exact end of a line and must survive refills. The shape is
+  recognized as its bytes arrive and its count is accumulated, so no part of the
+  line is kept and any amount of leading zeros is harmless. A count above
+  `INT32_MAX` is a protocol error; a count above 64 KiB only warns and continues.
+  Literal bytes are discarded in O(1) memory. Treating literal-shaped text inside
+  a quoted string as a literal desynchronizes the stream, which is why the
+  classifier never searches a line for a marker.
 
 ## Watcher
 

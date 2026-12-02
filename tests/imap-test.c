@@ -171,6 +171,27 @@ case_none(Str in, Str tag)
 	case_all(in, tag, NULL, 0);
 }
 
+// Feed an expected protocol error whole and split at every byte boundary. The
+// caller stops feeding once err is set, so a split after the failing CRLF
+// leaves the rest unread, as imapcon does when it drops the connection.
+static void
+case_err_all(Str in, Str tag, Str want)
+{
+	for (Size k = 0; k <= in.len; ++k) {
+		ImapClass c;
+		Events es = {0};
+		imap_class_init(&c, tag);
+		imap_class_feed(&c, in.s, k);
+		drain(&c, &es);
+		if (c.err.len == 0) {
+			imap_class_feed(&c, in.s + k, in.len - k);
+			drain(&c, &es);
+		}
+		check_events(&es, NULL, 0, in);
+		check_str(c.err, want);
+	}
+}
+
 ////////////// events
 
 static void
@@ -296,8 +317,8 @@ test_literals(void)
 		IMAP_EV_CHANGE, IMAP_TAG_OK);
 	case_one(S("* 1 FETCH {0}\r\n\r\n"), t,
 		IMAP_EV_CHANGE, IMAP_TAG_OK);
-	// phantom-literal guard: the tail is cleared when a literal starts, so the
-	// payload's CRLF is not mistaken for another marker
+	// phantom-literal guard: the marker state is reset when a literal starts, so
+	// the payload's CRLF is not mistaken for another marker
 	{
 		Event w[] = {
 			{ IMAP_EV_CHANGE, IMAP_TAG_OK },
@@ -308,8 +329,7 @@ test_literals(void)
 	// a zero-length literal still announces one: the bytes after its CRLF are
 	// part of the same logical line, so "* BYE" here is text, not a response
 	case_one(S("* 1 FETCH {0}\r\n* BYE\r\n"), t, IMAP_EV_CHANGE, IMAP_TAG_OK);
-	// a ten-digit count is the largest legal shape (leading zeros keep the
-	// payload small enough to feed)
+	// the count is the value the digits name; leading zeros are just padding
 	case_one(S("* 1 FETCH {0000000003}\r\nabc\r\n"), t,
 		IMAP_EV_CHANGE, IMAP_TAG_OK);
 	{
@@ -321,10 +341,27 @@ test_literals(void)
 	}
 	case_one(S("* 1 FETCH {0000000000000}\r\n* BYE\r\n"), t,
 		IMAP_EV_CHANGE, IMAP_TAG_OK);
+	// padding longer than any window is still a marker: the count arrives as it
+	// is read, and "* BYE" here is its payload, not a response
+	case_one(S("* 1 FETCH {0000000000000000005}\r\n* BYE\r\n"), t,
+		IMAP_EV_CHANGE, IMAP_TAG_OK);
+	// malformed shapes are text, not markers, so the next line is a response
 	{
-		ImapMarker m = imap_marker(S("{00000000000000000000}"));
-		CHECK(m.kind == IMAP_MARKER_OK);
-		CHECK(m.count == 0);
+		Str bad[] = {
+			S("* 1 FETCH {}\r\n* BYE\r\n"),
+			S("* 1 FETCH {+}\r\n* BYE\r\n"),
+			S("* 1 FETCH {1+2}\r\n* BYE\r\n"),
+			S("* 1 FETCH {1++}\r\n* BYE\r\n"),
+			S("* 1 FETCH {1+}x\r\n* BYE\r\n"),
+			S("* 1 FETCH {1}2}\r\n* BYE\r\n"),
+		};
+		Event w[] = {
+			{ IMAP_EV_CHANGE, IMAP_TAG_OK },
+			{ IMAP_EV_BYE, IMAP_TAG_OK },
+		};
+		for (Size i = 0; i < (Size)(SIZEOF(bad) / SIZEOF(bad[0])); ++i) {
+			case_all(bad[i], t, w, 2);
+		}
 	}
 }
 
@@ -510,53 +547,16 @@ test_huge_literal(void)
 static void
 test_overflow(void)
 {
-	ImapClass c;
-	Events es = {0};
-	Str in = S("* 1 FETCH {9999999999}\r\n");
-	imap_class_init(&c, S("a1"));
-	imap_class_feed(&c, in.s, in.len);
-	drain(&c, &es);
-	CHECK(es.n == 0);
-	check_str(c.err, S("literal count exceeds INT32_MAX"));
+	Str tag = S("a1");
+	Str want = S("literal count exceeds INT32_MAX");
 
-	// the boundary itself is still legal
-	ImapClass c2;
-	Events e2 = {0};
-	Str in2 = S("* 1 FETCH {2147483647}\r\n");
-	imap_class_init(&c2, S("a1"));
-	imap_class_feed(&c2, in2.s, in2.len);
-	drain(&c2, &e2);
-	CHECK(e2.n == 0);
-	CHECK(c2.err.len == 0);
-
-	// more than ten significant digits is still a literal announcement, and fails closed
-	ImapClass c3;
-	Events e3 = {0};
-	Str in3 = S("* 1 FETCH {12345678901}\r\n* BYE\r\n");
-	imap_class_init(&c3, S("a1"));
-	imap_class_feed(&c3, in3.s, in3.len);
-	drain(&c3, &e3);
-	CHECK(e3.n == 0);
-	check_str(c3.err, S("literal count exceeds INT32_MAX"));
-
-	// the digit run can be longer than the 16-byte tail; it still fails closed
-	ImapClass c4;
-	Events e4 = {0};
-	Str in4 = S("* 1 FETCH {12345678901234567890}\r\n* BYE\r\n");
-	imap_class_init(&c4, S("a1"));
-	imap_class_feed(&c4, in4.s, in4.len);
-	drain(&c4, &e4);
-	CHECK(e4.n == 0);
-	check_str(c4.err, S("literal count exceeds INT32_MAX"));
-
-	ImapClass c5;
-	Events e5 = {0};
-	Str in5 = S("* 1 FETCH {0000000012345678901}\r\n* BYE\r\n");
-	imap_class_init(&c5, S("a1"));
-	imap_class_feed(&c5, in5.s, in5.len);
-	drain(&c5, &e5);
-	CHECK(e5.n == 0);
-	check_str(c5.err, S("literal count exceeds INT32_MAX"));
+	case_err_all(S("* 1 FETCH {9999999999}\r\n* BYE\r\n"), tag, want);
+	// the boundary itself is still legal, and opens a literal
+	case_none(S("* 1 FETCH {2147483647}\r\n"), tag);
+	// more than ten digits, and digit runs longer than any buffer, fail closed
+	case_err_all(S("* 1 FETCH {12345678901}\r\n* BYE\r\n"), tag, want);
+	case_err_all(S("* 1 FETCH {12345678901234567890}\r\n* BYE\r\n"), tag, want);
+	case_err_all(S("* 1 FETCH {0000000012345678901}\r\n* BYE\r\n"), tag, want);
 }
 
 int

@@ -25,26 +25,32 @@ enum {
 	IMAP_EV_BIG_LIT = 1 << 8, // a literal larger than 64 KiB was announced
 };
 
+// The literal marker's shape, advanced one byte at a time so it survives
+// refills without keeping any of the line: '{' 1*DIGIT ['+'] '}'.
+typedef enum {
+	IMAP_LIT_NONE,   // no candidate
+	IMAP_LIT_START,  // just after '{', no digit yet
+	IMAP_LIT_OPEN,   // in the digit run
+	IMAP_LIT_PLUS,   // after '+', only '}' may follow
+	IMAP_LIT_CLOSED, // '}' closed it; a CRLF right after makes it a marker
+} ImapLitState;
+
 typedef struct {
-	Str        tag;         // borrowed; must outlive the classifier
-	u8         prefix[64];  // first text bytes of the current logical line
-	Size       prefix_len;
-	u8         tail[16];    // last text bytes, for the marker at CRLF
-	Size       tail_len;
-	u8         lit_state;   // 0 none, 1 after '{', 2 after '}'
-	u8         lit_ndigits; // significant digits seen, capped at 10
-	bool       lit_over;    // an 11th significant digit: the count cannot fit
-	bool       lit_digits;
-	bool       saw_cr;      // a CR is pending across refills
-	bool       big_lit;     // a big literal was announced on this line
+	Str          tag;         // borrowed; must outlive the classifier
+	u8           prefix[64];  // first text bytes of the current logical line
+	Size         prefix_len;
+	ImapLitState lit_state;   // marker shape, tracked across refills
+	u64          lit_count;   // the count so far, saturating above INT32_MAX
+	bool         saw_cr;      // a CR is pending across refills
+	bool         big_lit;     // a big literal was announced on this line
 	enum { IMAP_LINE, IMAP_LITERAL } state;
-	i64        lit_left;
-	const u8  *p;           // the current refill
-	Size       n, off;
-	unsigned   ev;          // the last line's facts
-	ImapStatus status;      // meaningful when ev has IMAP_EV_TAG
-	Str        line;        // the completed line's prefix, until the next call
-	Str        err;         // non-empty on a protocol error; drop the connection
+	i64          lit_left;
+	const u8     *p;          // the current refill
+	Size         n, off;
+	unsigned     ev;          // the last line's facts
+	ImapStatus   status;      // meaningful when ev has IMAP_EV_TAG
+	Str          line;        // the completed line's prefix, until the next call
+	Str          err;         // non-empty on a protocol error; drop the connection
 } ImapClass;
 
 static void imap_class_init(ImapClass *c, Str tag);
@@ -62,86 +68,37 @@ imap_push(ImapClass *c, u8 ch)
 	if (c->prefix_len < SIZEOF(c->prefix)) {
 		c->prefix[c->prefix_len++] = ch;
 	}
-	if (c->tail_len < SIZEOF(c->tail)) {
-		c->tail[c->tail_len++] = ch;
-	} else {
-		str_roll((Str){ c->tail, SIZEOF(c->tail) }, ch);
-	}
 }
 
-// Track the only shape that can announce a literal, across refills, without
-// depending on the 16-byte tail: '{' 1*DIGIT ['+'] '}'. Leading zeros do not
-// count; lit_over makes a count with more than 10 significant digits fail
-// closed even when the run no longer fits the tail.
+// The count of the only shape that can announce a literal, '{' 1*DIGIT ['+']
+// '}', is accumulated as its digits arrive: no part of the line is kept, it
+// survives refills, and leading zeros cost nothing. It saturates one past
+// INT32_MAX, which the line end then treats as a protocol error.
 static void
 imap_cand(ImapClass *c, u8 ch)
 {
 	if (ch == '{') {
-		c->lit_state = 1;
-		c->lit_ndigits = 0;
-		c->lit_over = false;
-		c->lit_digits = false;
+		c->lit_state = IMAP_LIT_START;
+		c->lit_count = 0;
 		return;
 	}
-	if (c->lit_state == 1) {
-		if (ascii_isdigit(ch)) {
-			c->lit_digits = true;
-			if (ch != '0' || c->lit_ndigits > 0) {
-				if (c->lit_ndigits < 10) {
-					++c->lit_ndigits;
-				} else {
-					c->lit_over = true;
-				}
-			}
-			return;
-		}
-		if (ch == '+' && c->lit_digits) {
-			return;
-		}
-		if (ch == '}' && c->lit_digits) {
-			c->lit_state = 2;
-			return;
-		}
+	if (ascii_isdigit(ch)
+	    && (c->lit_state == IMAP_LIT_START || c->lit_state == IMAP_LIT_OPEN)) {
+		u64 n = c->lit_count * 10 + (u64)(ch - '0');
+		c->lit_count = MIN(n, (u64)INT32_MAX + 1);
+		c->lit_state = IMAP_LIT_OPEN;
+		return;
 	}
-	c->lit_state = 0;
-}
-
-typedef enum {
-	IMAP_MARKER_NONE,
-	IMAP_MARKER_OK,
-	IMAP_MARKER_OVERFLOW,
-} ImapMarkerKind;
-
-typedef struct {
-	ImapMarkerKind kind;
-	u64            count;
-} ImapMarker;
-
-// Only the exact tail of a line is ever considered. `~` before `{` needs no
-// case: the `{` is what is found, and the `~` stays as text.
-static ImapMarker
-imap_marker(Str t)
-{
-	ImapMarker m = { IMAP_MARKER_NONE, 0 };
-	if (t.len < 3 || !str_match(t, S("}"), STR_MATCH_SUFFIX)) {
-		return m;
+	if (c->lit_state == IMAP_LIT_OPEN && ch == '+') {
+		c->lit_state = IMAP_LIT_PLUS;
+		return;
 	}
-	Str inner = str_shave_tail(t, 1);
-	if (str_match(inner, S("+"), STR_MATCH_SUFFIX)) {
-		inner = str_shave_tail(inner, 1);
+	if ((c->lit_state == IMAP_LIT_OPEN || c->lit_state == IMAP_LIT_PLUS)
+	    && ch == '}') {
+		c->lit_state = IMAP_LIT_CLOSED;
+		return;
 	}
-	StrPair p = str_rchop(inner, '{');
-	if (!p.found || !str_is_digits(p.tail)) {
-		return m;
-	}
-	I64Read r = str_to_i64(p.tail);
-	if (!r.ok) {
-		m.kind = IMAP_MARKER_OVERFLOW;
-		return m;
-	}
-	m.count = (u64)r.n;
-	m.kind = r.n > INT32_MAX ? IMAP_MARKER_OVERFLOW : IMAP_MARKER_OK;
-	return m;
+	c->lit_state = IMAP_LIT_NONE;
 }
 
 // A status or PREAUTH token may be followed by a response code; [ALERT] is the
@@ -321,32 +278,22 @@ imap_class_next(ImapClass *c)
 		}
 		if (c->saw_cr && ch == '\n') {
 			c->saw_cr = false;
-			if (c->lit_state == 2
+			if (c->lit_state == IMAP_LIT_CLOSED
 			    && !imap_no_literal((Str){ c->prefix, c->prefix_len }, c->tag)) {
-				if (c->lit_over) {
+				c->lit_state = IMAP_LIT_NONE;
+				if (c->lit_count > (u64)INT32_MAX) {
 					c->err = S("literal count exceeds INT32_MAX");
 					return false;
 				}
-				ImapMarker m = imap_marker((Str){ c->tail, c->tail_len });
-				c->lit_state = 0;
-				if (m.kind == IMAP_MARKER_OVERFLOW) {
-					c->err = S("literal count exceeds INT32_MAX");
-					return false;
+				if (c->lit_count > (u64)(64 * 1024)) {
+					c->big_lit = true;
 				}
-				if (m.kind == IMAP_MARKER_OK) {
-					c->tail_len = 0;
-					if (m.count > 64 * 1024) {
-						c->big_lit = true;
-					}
-					if (m.count == 0) {
-						continue; // zero-length literal: same line goes on
-					}
-					c->state = IMAP_LITERAL;
-					c->lit_left = (i64)m.count;
-					continue;
+				if (c->lit_count == 0) {
+					continue; // zero-length literal: same line goes on
 				}
-				// the shape closed but is not a well formed marker (e.g. two
-				// '+'); fall through and end the line
+				c->state = IMAP_LITERAL;
+				c->lit_left = (i64)c->lit_count;
+				continue;
 			}
 			imap_classify(c);
 			if (c->big_lit) {
@@ -355,8 +302,7 @@ imap_class_next(ImapClass *c)
 			}
 			c->line = (Str){ c->prefix, c->prefix_len };
 			c->prefix_len = 0;
-			c->tail_len = 0;
-			c->lit_state = 0;
+			c->lit_state = IMAP_LIT_NONE;
 			if (c->ev != 0) {
 				return true;
 			}
