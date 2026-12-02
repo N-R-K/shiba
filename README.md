@@ -13,8 +13,8 @@ Set up a config file with at least one target.
 [target:primary]
 host = imap.example.com
 user = you@example.com
-password_file = /home/you/.config/shiba/password
-maildir = /home/you/Mail/primary
+password_file = ~/.config/shiba/password
+maildir = ~/Mail/primary
 ```
 
 Your `~/.mbsyncrc` must define a matching channel named `primary` with a `Pass`
