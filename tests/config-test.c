@@ -77,6 +77,7 @@ static u8 mem[ARENA_SIZE];
 static Arena
 fresh_arena(void)
 {
+	UNPOISON(mem, SIZEOF(mem));
 	memset(mem, 0x55, sizeof(mem)); // reads of untouched memory are visible
 	return arena_create(mem, SIZEOF(mem));
 }

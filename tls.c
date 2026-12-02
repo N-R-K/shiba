@@ -261,6 +261,7 @@ tls_addrs_copy(Arena *a, const struct addrinfo *src)
 {
 	struct addrinfo *head = NULL, **tail = &head;
 	for (; src; src = src->ai_next) {
+		arena_rm_gap(a);
 		struct addrinfo *n = arena_item_soft(a, struct addrinfo);
 		if (!n) {
 			return NULL;
@@ -650,6 +651,7 @@ conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 	*c = (Conn){ .fd = -1, .kind = CONN_TLS };
 	ConnTls *t = slot;
 	ASSERT(t != NULL);
+	UNPOISON(t->addrbuf, SIZEOF(t->addrbuf));
 	*t = (ConnTls){0};
 	c->impl = t;
 	t->fd = -1;

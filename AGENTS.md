@@ -43,7 +43,10 @@ paths and event names need `s[len] == 0`; use `str_to_cstr` for a copy.
 does. Allocate with `arena_item`/`arena_array(_zero)`; running out calls `oom()`,
 where `arena_item_soft` returns NULL instead. `ctx->mem` is the process-wide
 arena: copy it (`Arena scratch = ctx->mem`) for anything that must not outlive a
-call.
+call. In DEBUG builds arenas are ASan-poisoned at create; `arena_alloc`
+unpoisons the requested slice, leaves an `align*4` poisoned hole and re-poisons
+the tail; `arena_rm_gap` reclaims the tip gap for explicit back-to-back growth
+(`str_cat`, `vec__grow`).
 
 `Out` is a buffered writer (`{ buf, off, end, fd, err, lvl }`) built by
 `out_create`, written with `out_str`/`out_strv`/`out_i64` and drained by

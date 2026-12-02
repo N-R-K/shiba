@@ -32,7 +32,12 @@ typedef int64_t     i64;
 typedef ptrdiff_t   Size;
 typedef struct { u8 *s; Size len; } Str;
 typedef struct { Str head, tail; bool found; } StrPair;
-typedef struct { u8 *beg, *end; } Arena;
+typedef struct {
+	u8 *beg, *end;
+#if DEBUG
+	u8 *gap_beg, *gap_end;
+#endif
+} Arena;
 typedef struct { Str *data; Size len, cap; } Strs;
 enum { ARENA_ZERO = 0x1, ARENA_SOFTFAIL = 0x2 };
 
@@ -261,18 +266,35 @@ _Noreturn static void oom(void);
 
 //////////////////// Arena
 
+#if DEBUG
+extern void __asan_poison_memory_region(void const volatile *, size_t);
+extern void __asan_unpoison_memory_region(void const volatile *, size_t);
+#define POISON(P, L)   __asan_poison_memory_region((P), (L))
+#define UNPOISON(P, L) __asan_unpoison_memory_region((P), (L))
+#else
+#define POISON(P, L)   ((void)0)
+#define UNPOISON(P, L) ((void)0)
+#endif
+
 static Arena
 arena_create(u8 *start, Size size)
 {
 	Arena ret = {0};
-	ret.beg = start;
-	ret.end = start ? start+size : NULL;
+	ASSERT(size >= 0);
+	ret.beg = start ? start : (u8 *)"";
+	ret.end = ret.beg + (start ? size : 0);
+#if DEBUG
+	POISON(ret.beg, (size_t)(ret.end - ret.beg));
+	ret.gap_beg = ret.beg;
+	ret.gap_end = ret.beg;
+#endif
 	return ret;
 }
 
 static void *
 arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 {
+	ASSERT(size > 0); ASSERT(cnt >= 0); ASSERT(align > 0 && (align & (align - 1)) == 0);
 	Size avail = a->end - a->beg;
 	Size pad = -(uintptr_t)a->beg & (align - 1);
 	if (!((avail-pad) >= 0 && cnt <= (avail-pad)/size)) {
@@ -282,8 +304,21 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 		oom();
 	}
 	u8 *ret = a->beg + pad;
-	a->beg += (size*cnt) + pad;
-	if (flags & ARENA_ZERO) for (Size i = 0; i < (size*cnt); ++i) {
+	Size total = size*cnt, gap = 0;
+	u8 *alloc_end = ret + total;
+#if DEBUG
+	gap = MIN(align * 4, a->end - alloc_end);
+#endif
+
+	a->beg = alloc_end + gap;
+
+#if DEBUG
+	UNPOISON(ret, (size_t)total);
+	POISON(alloc_end, (size_t)(a->end - alloc_end));
+	a->gap_beg = alloc_end;
+	a->gap_end = a->beg;
+#endif
+	if (flags & ARENA_ZERO) for (Size i = 0; i < total; ++i) {
 		ret[i] = 0x0;
 	}
 	return ret;
@@ -301,9 +336,23 @@ arena_alloc(Arena *a, Size cnt, Size size, Size align, int flags)
 	(A), (CNT), (Size)sizeof(T), (Size)_Alignof(T), ARENA_ZERO \
 ))
 
+static void
+arena_rm_gap(Arena *a)
+{
+#if DEBUG
+	if (a->beg == a->gap_end) {
+		a->beg = a->gap_beg;
+		a->gap_end = a->gap_beg;
+	}
+#else
+	(void)a;
+#endif
+}
+
 static void *
 vec__grow(Arena *a, void *data, Size *cap, Size elemsize, Size align)
 {
+	arena_rm_gap(a);
 	if (data == NULL || a->beg != (u8 *)data + *cap * elemsize) {
 		void *copy = arena_alloc(a, *cap, elemsize, align, 0x0);
 		for (Size i = 0; i < *cap * elemsize; ++i) {
@@ -315,6 +364,7 @@ vec__grow(Arena *a, void *data, Size *cap, Size elemsize, Size align)
 	if (extend > PTRDIFF_MAX - *cap) {
 		oom();
 	}
+	arena_rm_gap(a);
 	arena_alloc(a, extend, elemsize, align, 0x0);
 	*cap += extend;
 	return data;
@@ -626,8 +676,10 @@ str_dup(Arena *a, Str s)
 static Str
 str_cat(Arena *a, Str head, Str tail)
 {
+	arena_rm_gap(a);
 	if (head.s == NULL || head.s + head.len != a->beg) {
 		head = str_dup(a, head);
+		arena_rm_gap(a);
 	}
 	Str appended = str_dup(a, tail);
 	ASSERT((head.s + head.len) == appended.s);

@@ -232,13 +232,19 @@ reset(void)
 	jump_ms = 0;
 	read_again_left = 0;
 }
+static Arena
+fresh_arena(void)
+{
+	UNPOISON(mem, SIZEOF(mem));
+	memset(mem, 0x55, sizeof(mem));
+	return arena_create(mem, SIZEOF(mem));
+}
 
 static PassLoad
 run(Target *t, char *home, u8 **head)
 {
-	memset(mem, 0x55, sizeof(mem));
 	AppCtx ctx = {0};
-	ctx.mem = arena_create(mem, SIZEOF(mem));
+	ctx.mem = fresh_arena();
 	ctx.secure = (Str){ sec, SIZEOF(sec) };
 	ctx.env.HOME = home ? str_from_cstr(home) : (Str){0};
 	*head = ctx.mem.beg;

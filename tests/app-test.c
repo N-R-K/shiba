@@ -744,6 +744,13 @@ static const TCase CASES[] = {
 static u8 mem[1 << 20];
 static u8 sec[PASS_MAX];
 static int cases, failures;
+static Arena
+fresh_arena(void)
+{
+	UNPOISON(mem, SIZEOF(mem));
+	memset(mem, 0x55, sizeof(mem));
+	return arena_create(mem, SIZEOF(mem));
+}
 
 static bool
 contains(Str hay, char *needle)
@@ -758,8 +765,7 @@ run_case(const TCase *c, int i)
 	AppCtx ctx = {0};
 
 	plat_reset();
-	memset(mem, 0x55, sizeof(mem));
-	ctx.mem = arena_create(mem, SIZEOF(mem));
+	ctx.mem = fresh_arena();
 	ctx.secure = (Str){ sec, SIZEOF(sec) };
 	ctx.env.HOME = str_from_cstr("/h"); // a case that needs no config path
 
@@ -803,8 +809,7 @@ run_write_failures(void)
 	for (int i = 0; i < ARRLEN(WRITE_CASES); ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		write_fail = true;
 		int status = shiba_run(&ctx, (Str *)WRITE_CASES[i].args, 1);
@@ -837,8 +842,7 @@ run_color_cases(void)
 	for (int i = 0; i < ARRLEN(COLOR_CASES); ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr("/h");
 		ctx.env.NO_COLOR = str_from_cstr(COLOR_CASES[i].NO_COLOR);
@@ -898,8 +902,7 @@ run_path_cases(void)
 	for (int i = 0; i < ARRLEN(PATH_CASES); ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.XDG_CONFIG_HOME = str_from_cstr(PATH_CASES[i].xdg);
 		ctx.env.HOME = str_from_cstr(PATH_CASES[i].home);
@@ -953,8 +956,7 @@ run_config_cases(void)
 	for (int i = 0; i < ARRLEN(CFG_CASES); ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr("/h");
 		file_text = CFG_CASES[i].ini;
@@ -998,8 +1000,7 @@ run_ca_file_case(void)
 	for (int i = 0; i < ARRLEN(CA_CASES); ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr(CA_CASES[i].home);
 		file_text = str_from_cstr(OK_INI "ca_file = ~/ca\n");
@@ -1044,8 +1045,7 @@ run_lock_dir_cases(void)
 	for (int i = 0; i < ARRLEN(LOCK_DIR_CASES); ++i) {
 		AppCtx ctx = {0};
 		Arena a;
-		memset(mem, 0x55, sizeof(mem));
-		a = arena_create(mem, SIZEOF(mem));
+		a = fresh_arena();
 		ctx.env.HOME = LOCK_DIR_CASES[i].HOME
 			? str_from_cstr(LOCK_DIR_CASES[i].HOME) : (Str){0};
 		ctx.env.TMPDIR = LOCK_DIR_CASES[i].TMPDIR
@@ -1081,8 +1081,7 @@ run_lock_failure(void)
 	for (int i = 0; i < 2; ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr("/h");
 		file_text = str_from_cstr(OK_INI);
@@ -1117,8 +1116,7 @@ run_pass_failure(void)
 	for (int i = 0; i < 2; ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr("/h");
 		file_text = str_from_cstr(OK_INI);
@@ -1154,8 +1152,7 @@ run_secure_err(void)
 	for (int i = 0; i < 2; ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.secure_err = S("cannot lock password memory");
 		ctx.env.HOME = str_from_cstr("/h");
@@ -1213,8 +1210,7 @@ run_loop_cases(void)
 		const LoopCase *c = &LOOP_CASES[i];
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		ctx.env.HOME = str_from_cstr("/h");
 		file_text = str_from_cstr(OK_INI);
@@ -1266,8 +1262,7 @@ run_grace_cases(void)
 	for (int i = 0; i < 2; ++i) {
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		Out *eout = out_create(&ctx.mem, 2, 1 << 10);
 		eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
@@ -1350,8 +1345,7 @@ run_child_cases(void)
 		const ChildCase *c = &CHILD_CASES[i];
 		AppCtx ctx = {0};
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		ctx.mem = arena_create(mem, SIZEOF(mem));
+		ctx.mem = fresh_arena();
 		ctx.secure = (Str){ sec, SIZEOF(sec) };
 		Out *eout = out_create(&ctx.mem, 2, 1 << 10);
 		eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN | LOG_INFO;
@@ -1445,8 +1439,7 @@ static void
 run_policy_cases(void)
 {
 	AppCtx ctx = {0};
-	memset(mem, 0x55, sizeof(mem));
-	ctx.mem = arena_create(mem, SIZEOF(mem));
+	ctx.mem = fresh_arena();
 	ctx.secure = (Str){ sec, SIZEOF(sec) };
 	Out *eout = out_create(&ctx.mem, 2, 1 << 10);
 	eout->lvl = LOG_FATAL | LOG_ERROR | LOG_WARN;
@@ -1645,8 +1638,7 @@ run_cmd_case(void)
 	AppCtx ctx = {0};
 	Str args[] = { SC("-C"), SC("x"), SC("primary") };
 	plat_reset();
-	memset(mem, 0x55, sizeof(mem));
-	ctx.mem = arena_create(mem, SIZEOF(mem));
+	ctx.mem = fresh_arena();
 	ctx.secure = (Str){ sec, SIZEOF(sec) };
 	file_text = (Str){ example_ini, n };
 	file_err = OS_FILE_OK;
@@ -1683,8 +1675,7 @@ run_cmd_case(void)
 		Str hargs[] = { SC("-C"), SC("x"), SC("--log-lvl"), SC("debug"),
 			SC("primary") };
 		plat_reset();
-		memset(mem, 0x55, sizeof(mem));
-		hc.mem = arena_create(mem, SIZEOF(mem));
+		hc.mem = fresh_arena();
 		hc.secure = (Str){ sec, SIZEOF(sec) };
 		hc.env.HOME = HOME_CASES[i].home
 			? str_from_cstr(HOME_CASES[i].home) : (Str){0};
@@ -1726,8 +1717,7 @@ run_cap_case(void)
 	AppCtx ctx = {0};
 	Str args[] = { SC("-C"), SC("x"), SC("t") };
 	plat_reset();
-	memset(mem, 0x55, sizeof(mem));
-	ctx.mem = arena_create(mem, SIZEOF(mem));
+	ctx.mem = fresh_arena();
 	ctx.secure = (Str){ sec, SIZEOF(sec) };
 	ctx.env.HOME = str_from_cstr("/h");
 	file_text = (Str){ (u8 *)ini, n };
@@ -1760,8 +1750,7 @@ conn_begin(void)
 {
 	plat_reset();
 	sig_clear();
-	memset(mem, 0x55, sizeof(mem));
-	conn_ctx = (AppCtx){0};
+	conn_ctx.mem = fresh_arena();
 	conn_ctx.mem = arena_create(mem, SIZEOF(mem));
 	conn_ctx.secure = (Str){ sec, SIZEOF(sec) };
 	conn_ctx.env.HOME = str_from_cstr("/h");

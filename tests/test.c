@@ -60,6 +60,7 @@ static u8 mem[1 << 16];
 static Arena
 fresh_arena(void)
 {
+	UNPOISON(mem, SIZEOF(mem));
 	memset(mem, 0x55, sizeof(mem)); // reads of untouched memory are visible
 	return arena_create(mem, SIZEOF(mem));
 }
@@ -125,7 +126,7 @@ test_arena(void)
 	CHECK(item->beg == NULL && item->end == NULL);
 
 	Arena zz = arena_create(NULL, 1 << 20); // zero arena, no pointer arithmetic
-	CHECK(zz.beg == NULL && zz.end == NULL);
+	CHECK(zz.beg == zz.end && zz.beg != NULL);
 
 	u8 *pmem = malloc(1 << 10);
 	Arena p = arena_create(pmem, 1 << 10);

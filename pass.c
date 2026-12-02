@@ -213,6 +213,8 @@ static PassLoad
 pass_load(AppCtx *ctx, Out *eout, Target *t, Str secure)
 {
 	ASSERT(secure.len >= PASS_MAX);
+	// pass_command writes straight into the page; pass_file re-poisons its tail.
+	UNPOISON(secure.s, (size_t)secure.len);
 	if (t->password_file.s != NULL) {
 		return pass_file(ctx, eout, t->password_file, secure);
 	}

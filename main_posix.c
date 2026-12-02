@@ -467,15 +467,13 @@ main(int argc, char **argv)
 
 	AppCtx ctx = {0};
 	ctx.stderr_isatty = isatty(2);
-	ctx.mem = arena_create(malloc(1 << 22), 1 << 22);
+	void *raw = malloc(1 << 22);
+	ctx.mem = arena_create(raw, 1 << 22);
 	ctx.env.NO_COLOR = env_str("NO_COLOR");
 	ctx.env.XDG_CONFIG_HOME = env_str("XDG_CONFIG_HOME");
 	ctx.env.HOME = env_str("HOME");
 	ctx.env.TMPDIR = env_str("TMPDIR");
 	secure_init(&ctx);
-#if DEBUG
-	u8 *base = ctx.mem.beg; // the arena head moves as it is used, the base does not
-#endif
 
 	// the boundary: the core never sees a NUL terminated string
 	Size nargs = (argc > 0) ? argc - 1 : 0;
@@ -486,7 +484,7 @@ main(int argc, char **argv)
 
 	int status = shiba_run(&ctx, args, nargs);
 #if DEBUG
-	free(base); // let the leak checker check the process-lifetime arena
+	free(raw); // let the leak checker check the process-lifetime arena
 #endif
 	return status;
 }
