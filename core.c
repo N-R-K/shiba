@@ -198,6 +198,41 @@ static OsWatchAdd os_watch_add(int fd, Str path, bool follow);
 static void os_watch_rm(int fd, int wd);
 static Size os_watch_read(int fd, OsWatchEvent *ev, Size max);
 static void os_watch_close(int fd);
+// A directory handle. `state` is NULL for OS_DIR_PATH, a closed handle and an
+// open failure; `path` is true only for the OS_DIR_PATH sentinel; `err` is the
+// reason an open failed. `state` is the platform's opaque directory cursor.
+struct OsDirState;
+typedef struct {
+	struct OsDirState *state;
+	bool               path;
+	Str                err;
+} OsDir;
+static const OsDir OS_DIR_PATH = { .path = true };
+
+// Open a directory. With `parent == OS_DIR_PATH`, `path` is a full path and a
+// final symlink is followed (the configured root and parent rescans). Otherwise
+// `path` is a name under `parent` and a symlink is not followed. `path.s[path.len]`
+// is 0. On failure `state` is NULL and `err` is a clause.
+static OsDir os_dir_open(OsDir parent, Str path);
+
+// One entry of a directory listing. `OS_DIR_NEXT` means `name` is a real
+// subdirectory (no files, no "."/"..", no symlinks), NUL terminated at
+// `name.s[name.len]` and valid until the next os_dir_next or os_dir_close.
+// `OS_DIR_END` is the end of the listing; `OS_DIR_ERR` carries `err`.
+typedef enum { OS_DIR_NEXT, OS_DIR_END, OS_DIR_ERR } OsDirNext;
+typedef struct {
+	OsDirNext res;
+	Str       name;
+	Str       err;
+} OsDirEntry;
+static OsDirEntry os_dir_next(OsDir dir);
+
+// Whether `name` under `parent` is a real directory, without following a
+// symlink. False on any failure, like the old watch_is_dir.
+static bool os_dir_exists(OsDir parent, Str name);
+
+// Close a live handle. A no-op for the zero handle and OS_DIR_PATH. Never fails.
+static void os_dir_close(OsDir dir);
 
 // The event loop's compile-time budget: at most MAX_CONS IDLE connections, so a
 // poll set of MAX_CONS plus the self-pipe and the watcher.

@@ -516,6 +516,35 @@ os_watch_close(int fd)
 	(void)fd;
 }
 
+static OsDir
+os_dir_open(OsDir parent, Str path)
+{
+	(void)parent;
+	(void)path;
+	return (OsDir){ .err = S("watcher unavailable") };
+}
+
+static OsDirEntry
+os_dir_next(OsDir dir)
+{
+	(void)dir;
+	return (OsDirEntry){ .res = OS_DIR_END };
+}
+
+static bool
+os_dir_exists(OsDir parent, Str name)
+{
+	(void)parent;
+	(void)name;
+	return false;
+}
+
+static void
+os_dir_close(OsDir dir)
+{
+	(void)dir;
+}
+
 static void
 sig_clear(void)
 {

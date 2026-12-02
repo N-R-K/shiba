@@ -1,12 +1,6 @@
 // Local watcher: the portable walk, watch table and event handling.
 // Included by shiba.c after the platform seam is declared.
 
-#include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 enum { MAX_WATCH = 4096, WATCH_PATH_POOL = 1 << 19 };
 
 typedef enum { WATCH_NONE, WATCH_GENERIC, WATCH_ENTRY } WatchKind;
@@ -18,7 +12,8 @@ typedef struct {
 } WatchSlot;
 typedef struct Watch {
 	Out *eout;
-	int fd, rootfd;
+	int fd;
+	OsDir rootfd;
 	Str root;
 	bool *dirty;
 	WatchSlot slots[MAX_WATCH];
@@ -31,28 +26,14 @@ static void
 watch_init(Watch *w, Out *eout, Str root, bool *dirty)
 {
 	w->eout = eout;
-	w->fd = w->rootfd = -1;
+	w->fd = -1;
+	w->rootfd = (OsDir){0};
 	w->root = root;
 	w->dirty = dirty;
 	w->overflow = false;
 	w->cap = MAX_WATCH;
 	for (Size i = 0; i < MAX_WATCH; ++i) {
 		w->slots[i].wd = -1;
-	}
-}
-
-static Str
-watch_errno(int err)
-{
-	switch (err) {
-	case ENOENT:       return S("no such file or directory");
-	case ENOTDIR:      return S("not a directory");
-	case EACCES:       return S("permission denied");
-	case ELOOP:        return S("too many levels of symbolic links");
-	case ENAMETOOLONG: return S("file name too long");
-	case EMFILE:       return S("too many open files");
-	case ENFILE:       return S("too many open files in system");
-	default:           return S("directory access failed");
 	}
 }
 
@@ -214,23 +195,15 @@ watch_remove_subtree(Watch *w, Str prefix)
 }
 
 static bool
-watch_is_dir(int fd, Str name)
-{
-	struct stat st;
-	return fstatat(fd, (const char *)name.s, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
-	       S_ISDIR(st.st_mode);
-}
-
-static bool
-watch_maildir(Watch *w, int fd, Str path, bool report)
+watch_maildir(Watch *w, OsDir dir, Str path, bool report)
 {
 	if (w->overflow) {
 		return false;
 	}
 	Size slot = watch_slot_find_path(w, path);
 	if (slot == MAX_WATCH || w->slots[slot].maildir ||
-	    !watch_is_dir(fd, S("new")) || !watch_is_dir(fd, S("cur")) ||
-	    !watch_is_dir(fd, S("tmp"))) {
+	    !os_dir_exists(dir, S("new")) || !os_dir_exists(dir, S("cur")) ||
+	    !os_dir_exists(dir, S("tmp"))) {
 		return false;
 	}
 	w->slots[slot].maildir = true;
@@ -257,57 +230,41 @@ watch_maildir(Watch *w, int fd, Str path, bool report)
 	return true;
 }
 
-// `fd` is already watched. Detect a Maildir before reading entries, then walk
+// `dir` is already watched. Detect a Maildir before reading entries, then walk
 // the other real subdirectories; a Maildir's new/, cur/ and tmp/ are special.
 static void
-watch_walk(Watch *w, int fd, Str path, bool report)
+watch_walk(Watch *w, OsDir dir, Str path, bool report)
 {
 	if (w->overflow) {
 		return;
 	}
-	watch_maildir(w, fd, path, report);
+	watch_maildir(w, dir, path, report);
 	Size slot = watch_slot_find_path(w, path);
 	bool maildir = slot != MAX_WATCH && w->slots[slot].maildir;
-	int dfd = dup(fd);
-	DIR *dir = (dfd < 0) ? NULL : fdopendir(dfd);
-	if (!dir) {
-		if (dfd >= 0) {
-			close(dfd);
-		}
-		if (!w->degraded) {
-			log(w->eout, LOG_WARN, S("local watcher: cannot read `"), path,
-				S("`: "), watch_errno(errno));
-		}
-		w->degraded = true;
-		return;
-	}
 	for (;;) {
-		errno = 0;
-		struct dirent *de = readdir(dir);
-		if (!de) {
-			if (errno != 0 && !w->degraded) {
-				log(w->eout, LOG_WARN, S("local watcher: cannot read `"), path,
-					S("`: "), watch_errno(errno));
-			}
-			if (errno != 0) {
-				w->degraded = true;
-			}
+		OsDirEntry e = os_dir_next(dir);
+		if (e.res == OS_DIR_END) {
 			break;
 		}
-		Str name = str_from_cstr(de->d_name);
-		if (str_eq(name, S(".")) || str_eq(name, S("..")) ||
-		    !watch_is_dir(fd, name) ||
-		    (maildir && (str_eq(name, S("new")) ||
-		                 str_eq(name, S("cur")) ||
-		                 str_eq(name, S("tmp"))))) {
+		if (e.res == OS_DIR_ERR) {
+			if (!w->degraded) {
+				log(w->eout, LOG_WARN, S("local watcher: cannot read `"), path,
+					S("`: "), e.err);
+			}
+			w->degraded = true;
+			break;
+		}
+		Str name = e.name;
+		if (maildir && (str_eq(name, S("new")) ||
+		                str_eq(name, S("cur")) ||
+		                str_eq(name, S("tmp")))) {
 			continue;
 		}
-		int cfd = openat(fd, de->d_name,
-			O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-		if (cfd < 0) {
+		OsDir cfd = os_dir_open(dir, name);
+		if (!cfd.state) {
 			if (!w->degraded) {
 				log(w->eout, LOG_WARN, S("local watcher: cannot open `"), path,
-					S("/"), name, S("`: "), watch_errno(errno));
+					S("/"), name, S("`: "), cfd.err);
 			}
 			w->degraded = true;
 			continue;
@@ -316,12 +273,11 @@ watch_walk(Watch *w, int fd, Str path, bool report)
 		if (child.ok && watch_add(w, child.path, WATCH_GENERIC, false)) {
 			watch_walk(w, cfd, child.path, report);
 		}
-		close(cfd);
+		os_dir_close(cfd);
 		if (w->overflow) {
 			break;
 		}
 	}
-	closedir(dir);
 }
 
 // Reset and walk from the root descriptor. False means the root could not be
@@ -338,21 +294,13 @@ watch_scan(Watch *w, bool report)
 	if (!root.ok) {
 		return false;
 	}
-	if (w->rootfd >= 0) {
-		close(w->rootfd);
-		w->rootfd = -1;
-	}
-	w->rootfd = open((char *)root.path.s, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	struct stat st;
-	if (w->rootfd < 0 || fstat(w->rootfd, &st) != 0 || !S_ISDIR(st.st_mode)) {
-		int err = errno;
-		if (w->rootfd >= 0) {
-			close(w->rootfd);
-			w->rootfd = -1;
-		}
+	os_dir_close(w->rootfd);
+	w->rootfd = (OsDir){0};
+	w->rootfd = os_dir_open(OS_DIR_PATH, root.path);
+	if (!w->rootfd.state) {
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot open root `"),
-				w->root, S("`: "), watch_errno(err));
+				w->root, S("`: "), w->rootfd.err);
 		}
 		w->degraded = true;
 		w->retry = true;
@@ -427,22 +375,20 @@ watch_rescan(Watch *w, WatchSlot *slot, Str name)
 	if (!child.ok) {
 		return;
 	}
-	int pfd = open((char *)parent.s, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (pfd < 0) {
+	OsDir pfd = os_dir_open(OS_DIR_PATH, parent);
+	if (!pfd.state) {
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot open `"), parent,
-				S("`: "), watch_errno(errno));
+				S("`: "), pfd.err);
 		}
 		return; // gone again: its own watch reports the loss
 	}
-	int cfd = openat(pfd, (char *)name.s,
-		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	if (cfd < 0) {
-		int err = errno;
-		close(pfd);
+	OsDir cfd = os_dir_open(pfd, name);
+	if (!cfd.state) {
+		os_dir_close(pfd);
 		if (!w->degraded) {
 			log(w->eout, LOG_WARN, S("local watcher: cannot open `"), child.path,
-				S("`: "), watch_errno(err));
+				S("`: "), cfd.err);
 		}
 		return; // a symlink or a directory that vanished before the rescan
 	}
@@ -450,9 +396,9 @@ watch_rescan(Watch *w, WatchSlot *slot, Str name)
 	if (watch_add(w, child.path, WATCH_GENERIC, false)) {
 		watch_walk(w, cfd, child.path, true);
 	}
-	close(cfd);
+	os_dir_close(cfd);
 	watch_maildir(w, pfd, parent, true);
-	close(pfd);
+	os_dir_close(pfd);
 }
 
 static void
@@ -581,10 +527,8 @@ watch_tick(Watch *w)
 static void
 watch_close(Watch *w)
 {
-	if (w->rootfd >= 0) {
-		close(w->rootfd);
-		w->rootfd = -1;
-	}
+	os_dir_close(w->rootfd);
+	w->rootfd = (OsDir){0};
 	if (w->fd >= 0) {
 		os_watch_close(w->fd);
 		w->fd = -1;

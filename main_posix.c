@@ -20,6 +20,7 @@
 
 #include "tls.c"
 #include "watcher_inotify.c"
+#include "dir_posix.c"
 
 extern char **environ;
 

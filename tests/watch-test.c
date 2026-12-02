@@ -408,14 +408,14 @@ test_root_recovery(void)
 
 	remove_tree(root);
 	check(collect(w, &dirty, WAIT_MS), "losing the root reports a change");
-	check(w->retry && w->rootfd < 0, "a missing root stays on the retry path");
+	check(w->retry && !w->rootfd.state, "a missing root stays on the retry path");
 	ASSERT(mkdir((char *)root.s, 0700) == 0);
 	makedir(b, root, "new");
 	makedir(b, root, "cur");
 	makedir(b, root, "tmp");
 	watch_tick(w);
 	check(dirty, "a recovered root reports a change");
-	check(w->rootfd >= 0 && w->nmaildirs == 1, "the recovery scan finds the Maildir");
+	check(w->rootfd.state && w->nmaildirs == 1, "the recovery scan finds the Maildir");
 	check(!w->retry, "the retry is cleared after recovery");
 }
 

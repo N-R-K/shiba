@@ -46,8 +46,10 @@ this way, not what the code says.
   leave the walk degraded with no promised later rescan: `watch_tick` acts only
   when `retry` is set. Startup always marks dirty, and the safety-net timer
   forces a full-channel sync independently.
-- `os_watch_*` is the portability seam: `watch.c` owns the walk, table and event
-  translation; only the kernel backend sees inotify.
+- `os_watch_*` and `os_dir_*` are the portability seam: `watch.c` owns the walk,
+  table and event translation; only the kernel backend sees inotify. `os_dir_next`
+  yields only real subdirectories and `os_dir_exists` is the nofollow Maildir
+  probe.
 
 ## Event loop
 

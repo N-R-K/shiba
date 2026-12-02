@@ -1,13 +1,20 @@
 #define _GNU_SOURCE
 // Fake-seam unit tests for the cases a real inotify queue cannot force. Only
-// core.c and watch.c are included: the watcher's platform API is scripted.
+// core.c and watch.c are included, plus the real POSIX directory seam: the
+// watcher's platform API is scripted.
 #include "../core.c"
 #include "../watch.c"
+#include "../dir_posix.c"
 
 #include <stdio.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int checks, failures;
 

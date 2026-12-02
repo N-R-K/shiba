@@ -15,7 +15,7 @@ Style: C11/NRK conventions first; [skeeto-style](.agents/skills/skeeto-style/SKI
 
 ```
 main_posix.c ──> shiba.c ──> core.c, config.c, pass.c, imap.c, imapcon.c, watch.c
-main_posix.c ──> tls.c, watcher_inotify.c  (neither includes local files)
+main_posix.c ──> tls.c, watcher_inotify.c, dir_posix.c  (none includes local files)
 ```
 
 Production is one translation unit per platform entry point, with no local
@@ -26,7 +26,8 @@ that need the real platform include `main_posix.c` under
 
 `core.c` knows only the seam it declares (`os_*`, `conn_*`, `tls_init`) — no
 stdio, malloc or libc I/O.
-`tls.c` alone touches Mbed TLS; `watcher_inotify.c` alone touches inotify.
+`tls.c` alone touches Mbed TLS; `watcher_inotify.c` alone touches inotify;
+`dir_posix.c` owns the directory seam and is shared with the fake-seam test.
 `pass.c` owns password loading; the one long-lived copy is a locked page owned
 by the platform layer.
 
@@ -64,9 +65,9 @@ exists. It is non-blocking throughout: `OsIo` with `OK`/`AGAIN`/`EOF`/`ERR`,
 milliseconds, signals on a self-pipe in the poll set, child spawn/wait
 (`OsWait`)/kill, TLS connection wrappers and `os_watch_*`.
 
-`Watch` (`watch.c`) holds a fixed pool of Maildir directory watches; events from
-`os_watch_*` drive rescan and rebuild. The configured root's symlink is followed
-once.
+`Watch` (`watch.c`) holds a fixed pool of Maildir directory watches; `os_dir_*`
+drives the walk and events from `os_watch_*` drive rescan and rebuild. The
+configured root's symlink is followed once.
 
 The event loop (`Daemon` in `shiba.c`) is one struct, a fixed dispatch order
 (signals, timers, then fds) and a fixed-size poll array (`MAX_CONS = 32`), with no
