@@ -9,7 +9,7 @@
 //////////////
 
 static const Str VERSION = SC(
-	"shiba v0.2.0\n"
+	"shiba v0.2.1\n"
 	"Watch IMAP mailboxes and run mbsync when they change.\n"
 	"License: public domain (Unlicense) <https://unlicense.org>\n"
 );
