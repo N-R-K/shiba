@@ -14,8 +14,8 @@ Style: C11/NRK conventions first; [skeeto-style](.agents/skills/skeeto-style/SKI
 ## Unity build
 
 ```
-main_posix.c ──> shiba.c ──> core.c, config.c, pass.c, imap.c, imapcon.c, watch.c
-main_posix.c ──> tls.c, watcher_inotify.c, dir_posix.c  (none includes local files)
+main_posix.c -> shiba.c -> core.c, config.c, pass.c, imap.c, imapcon.c, watch.c
+main_posix.c -> tls.c, watcher_inotify.c, dir_posix.c  (none includes local files)
 ```
 
 Production is one translation unit per platform entry point, with no local
@@ -84,6 +84,10 @@ suite under ASan/UBSan, runs them and checks `./shiba-debug` end to end; the
 TLS checks drive `tests/tls-test` against a local `openssl s_server`. Success is
 silent: `make --silent -f etc/dev.mk test` must print nothing and exit 0;
 failure prints diagnostics, so keep suites and recipes that way.
+
+Tests exist to validate the code; they MUST NEVER dictate how the code is/will
+be written. If a valid code change breaks a test, it's the test that's at fault
+and need updating.
 
 ## Ignore
 
