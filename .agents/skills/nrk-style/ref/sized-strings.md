@@ -12,45 +12,52 @@ typedef struct {
 	bool found;
 } StrPair;
 
-#define S(X)         ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
-#define SC(X)        { (u8 *)(X), SIZEOF(X) - 1 }
+typedef enum StrFlags {
+	STR_NOCASE  = 1 << 0,
+	STR_REVERSE = 1 << 1,
+	STR_HEAD    = 1 << 2,  STR_START = STR_HEAD, STR_PREFIX = STR_HEAD,
+	STR_TAIL    = 1 << 3,  STR_END   = STR_TAIL, STR_SUFFIX = STR_TAIL,
+} StrFlags;
+
+#define S(X)   ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
+#define SC(X)  { (u8 *)(X), SIZEOF(X) - 1 } // for static initialization
+
+#define ASSERT_STR_FLAGS(FLAGS, ALLOWED) ASSERT(((FLAGS) & ~(ALLOWED)) == 0)
+#define ASSERT_VALID_STR(X) \
+	ASSERT((X).len >= 0 && ((X).s != NULL || (X).len == 0))
 ```
 
-Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Typical helpers:
+Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Additional string utilities: [str_utils.c](str_utils.c). Typical helpers:
 
 ```c
 static Str
-str_shave_head(Str s, Size n)
+str_shave(Str s, Size n, StrFlags flags)
 {
+	ASSERT_STR_FLAGS(flags, STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir == STR_HEAD || dir == STR_TAIL);
+	ASSERT_VALID_STR(s);
 	ASSERT(n >= 0 && n <= s.len);
-	if (n > 0) { // NULL + 0 is UB in C
-		s.s   += n;
+	if (dir == STR_HEAD) {
+		if (n > 0) { // NULL + 0 is UB in C
+			s.s += n;
+		}
+		s.len -= n;
+	} else {
 		s.len -= n;
 	}
 	return s;
 }
 
 static Str
-str_shave_tail(Str s, Size n)
+str_grab(Str s, Size n, StrFlags flags)
 {
+	ASSERT_STR_FLAGS(flags, STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir == STR_HEAD || dir == STR_TAIL);
+	ASSERT_VALID_STR(s);
 	ASSERT(n >= 0 && n <= s.len);
-	s.len -= n;
-	return s;
-}
-
-static Str
-str_grab_head(Str s, Size n)
-{
-	ASSERT(n >= 0 && n <= s.len);
-	s.len = n;
-	return s;
-}
-
-static Str
-str_grab_tail(Str s, Size n)
-{
-	ASSERT(n >= 0 && n <= s.len);
-	if (n > 0) {
+	if (dir == STR_TAIL && n > 0) {
 		s.s += s.len - n;
 	}
 	s.len = n;
@@ -80,6 +87,8 @@ str_from_cstr(const char *s)
 static bool
 str_eq(Str a, Str b)
 {
+	ASSERT_VALID_STR(a);
+	ASSERT_VALID_STR(b);
 	if (a.len != b.len) {
 		return false;
 	}
@@ -91,57 +100,53 @@ str_eq(Str a, Str b)
 	return true;
 }
 
-static u8
-ascii_tolower(u8 ch)
-{
-	if (ch >= 'A' && ch <= 'Z') {
-		return (u8)('a' + (ch - 'A'));
-	}
-	return ch;
-}
-
 static bool
-str_nocase_eq(Str a, Str b)
+str_match(Str s, Str match, StrFlags flags)
 {
-	if (a.len != b.len) {
+	ASSERT_STR_FLAGS(flags, STR_NOCASE | STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir != (STR_HEAD | STR_TAIL));
+	ASSERT_VALID_STR(s);
+	ASSERT_VALID_STR(match);
+	Str slice = s;
+	if (dir != 0) {
+		if (s.len < match.len) {
+			return false;
+		}
+		slice = str_grab(s, match.len, dir);
+	}
+	if (!(flags & STR_NOCASE)) {
+		return str_eq(slice, match);
+	}
+	if (slice.len != match.len) {
 		return false;
 	}
-	for (Size i = 0; i < a.len; ++i) {
-		if (ascii_tolower(a.s[i]) != ascii_tolower(b.s[i])) {
+	for (Size i = 0; i < slice.len; ++i) {
+		u8 a = slice.s[i];
+		u8 b = match.s[i];
+		if (a >= 'A' && a <= 'Z') {
+			a = (u8)(a + ('a' - 'A'));
+		}
+		if (b >= 'A' && b <= 'Z') {
+			b = (u8)(b + ('a' - 'A'));
+		}
+		if (a != b) {
 			return false;
 		}
 	}
 	return true;
 }
 
-enum {
-	STR_MATCH_NOCASE = 1 << 0,
-	STR_MATCH_PREFIX = 1 << 1,
-	STR_MATCH_SUFFIX = 1 << 2,
-};
-
-static bool
-str_match(Str s, Str match, unsigned flags)
-{
-	ASSERT((flags & ~(STR_MATCH_NOCASE | STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) == 0);
-	ASSERT((flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) != (STR_MATCH_PREFIX | STR_MATCH_SUFFIX));
-	Str slice = s;
-	if (flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) {
-		if (s.len < match.len) {
-			return false;
-		}
-		slice = (flags & STR_MATCH_PREFIX)
-			? str_grab_head(s, match.len)
-			: str_grab_tail(s, match.len);
-	}
-	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
-}
-
 static Size
-str_index(Str s, u8 ch)
+str_index(Str s, u8 ch, StrFlags flags)
 {
-	ASSERT(s.len >= 0);
-	for (Size i = 0; i < s.len; ++i) {
+	ASSERT_STR_FLAGS(flags, STR_REVERSE);
+	ASSERT_VALID_STR(s);
+	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
+		if (s.s[i - 1] == ch) {
+			return i - 1;
+		}
+	} else for (Size i = 0; i < s.len; ++i) {
 		if (s.s[i] == ch) {
 			return i;
 		}
@@ -150,27 +155,24 @@ str_index(Str s, u8 ch)
 }
 
 static StrPair
-str_chop(Str s, u8 delim)
+str_chop(Str s, u8 delim, StrFlags flags)
 {
+	ASSERT_STR_FLAGS(flags, STR_REVERSE);
 	StrPair ret = {0};
-	Size n = str_index(s, delim);
-	if (n < 0) {
-		ret.head = s;
-		ret.tail = str_shave_head(s, s.len);
-		return ret;
+	Size n = str_index(s, delim, flags);
+	ret.found = n >= 0;
+	if (!ret.found) {
+		n = (flags & STR_REVERSE) ? 0 : s.len;
 	}
-	ret.found = true;
-	ret.head  = str_grab_head(s, n);
-	ret.tail  = str_shave_head(s, n + 1);
+	ret.head = str_grab(s, n, STR_HEAD);
+	ret.tail = str_shave(s, n + (ret.found ? 1 : 0), STR_HEAD);
 	return ret;
 }
 
 static Str
 str_dup(Arena *a, Str s)
 {
-	if (s.s == NULL) {
-		ASSERT(s.len == 0);
-	}
+	ASSERT_VALID_STR(s);
 	Str ret = { arena_array(a, u8, s.len), s.len };
 	for (Size i = 0; i < s.len; ++i) {
 		ret.s[i] = s.s[i];
@@ -182,11 +184,13 @@ str_dup(Arena *a, Str s)
 static Str
 str_cat(Arena *a, Str head, Str tail)
 {
+	ASSERT_VALID_STR(head);
+	ASSERT_VALID_STR(tail);
 	if (head.s == NULL || head.s + head.len != a->beg) {
 		head = str_dup(a, head);
 	}
 	Str appended = str_dup(a, tail);
-	ASSERT(head.s + head.len == appended.s);
+	ASSERT(head.len == 0 ? head.s == appended.s : head.s + head.len == appended.s);
 	head.len += appended.len;
 	return head;
 }
@@ -200,9 +204,9 @@ str_to_cstr(Str s, Arena *a)
 
 - **Pitfall — `memcpy`/`memcmp` with NULL:** passing `(NULL, 0)` to `memcpy`/`memcmp` is UB in C before C2y. Either loop over `i < len` or guard with `if (len > 0)`.
 - **Iterate tokens cleanly:**
-  ```c
-  for (StrPair c = { .tail = s, .found = true }; c.found;) {
-  	c = str_chop(c.tail, ',');
-  	// process c.head
-  }
-  ```
+	```c
+	for (StrPair c = { .tail = s, .found = true }; c.found;) {
+		c = str_chop(c.tail, ',', 0);
+		// process c.head
+	}
+	```

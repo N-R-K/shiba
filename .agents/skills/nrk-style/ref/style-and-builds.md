@@ -22,7 +22,7 @@ parse_port(Str s)
 	{
 		return ret;
 	}
-	switch (str_index(S("0"), s.s[0])) {
+	switch (str_index(S("0"), s.s[0], 0)) {
 	case 0:
 		return ret;
 	default:
@@ -46,16 +46,16 @@ parse_port(Str s)
 
 ## API and control-flow habits
 
-- **Bitmask flags over `bool` parameters.** A call like `str_match(a, b, true)` hides its meaning at the call site and forces signature changes when a second option appears. Take `unsigned flags` with power-of-two `enum` bits so callers read cleanly and multiple tunings compose into a deeper function:
+- **Bitmask flags over `bool` parameters.** A call like `str_match(a, b, true)` hides its meaning at the call site and forces signature changes when a second option appears. Take a typed flags enum with power-of-two bits so callers read cleanly and multiple tunings compose into a deeper function:
 
 ```c
-enum {
-	STR_MATCH_NOCASE = 1 << 0,
-	STR_MATCH_PREFIX = 1 << 1,
-};
+typedef enum StrFlags {
+	STR_NOCASE = 1 << 0,
+	STR_HEAD   = 1 << 2,
+} StrFlags;
 
 // clear at call site, extensible without adding parameters:
-if (str_match(line, S("content-type:"), STR_MATCH_NOCASE | STR_MATCH_PREFIX)) {
+if (str_match(line, S("content-type:"), STR_NOCASE | STR_HEAD)) {
 	...
 }
 ```
