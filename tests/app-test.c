@@ -1855,7 +1855,7 @@ conn_count(Str hay, Str needle)
 {
 	Size n = 0;
 	for (Size i = 0; i + needle.len <= hay.len; ++i) {
-		if (str_match(str_shave_head(hay, i), needle, STR_MATCH_PREFIX)) {
+		if (str_match(str_shave(hay, i, STR_HEAD), needle, STR_PREFIX)) {
 			++n;
 		}
 	}

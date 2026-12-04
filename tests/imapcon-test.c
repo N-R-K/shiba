@@ -117,7 +117,7 @@ static bool
 contains(Str hay, Str needle)
 {
 	for (Size i = 0; i + needle.len <= hay.len; ++i) {
-		if (str_match(str_shave_head(hay, i), needle, STR_MATCH_PREFIX)) {
+		if (str_match(str_shave(hay, i, STR_HEAD), needle, STR_PREFIX)) {
 			return true;
 		}
 	}
@@ -282,7 +282,7 @@ test_fragmented(void)
 	}
 	Str greet = S("* OK ready\r\n");
 	for (Size i = 0; i < greet.len; ++i) {
-		send_str(s.sv[1], str_grab_head(str_shave_head(greet, i), 1));
+		send_str(s.sv[1], str_grab(str_shave(greet, i, STR_HEAD), 1, STR_HEAD));
 		pump(&s);
 		if (i + 1 < greet.len) {
 			check(!server_readable(s.sv[1]),

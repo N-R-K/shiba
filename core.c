@@ -21,6 +21,10 @@
 	#define ASSERT(X)  ((void)0)
 #endif
 
+#define ASSERT_STR_FLAGS(FLAGS, ALLOWED) ASSERT(((FLAGS) & ~(ALLOWED)) == 0)
+#define ASSERT_VALID_STR(X) \
+	ASSERT((X).len >= 0 && ((X).s != NULL || (X).len == 0))
+
 typedef uint8_t     u8;
 typedef uint16_t    u16;
 typedef uint32_t    u32;
@@ -32,6 +36,13 @@ typedef int64_t     i64;
 typedef ptrdiff_t   Size;
 typedef struct { u8 *s; Size len; } Str;
 typedef struct { Str head, tail; bool found; } StrPair;
+typedef enum StrFlags {
+	STR_NOCASE  = 1 << 0,
+	STR_REVERSE = 1 << 1,
+	STR_HEAD    = 1 << 2,  STR_START = STR_HEAD, STR_PREFIX = STR_HEAD,
+	STR_TAIL    = 1 << 3,  STR_END   = STR_TAIL, STR_SUFFIX = STR_TAIL,
+	STR_ENDEX   = 1 << 4,
+} StrFlags;
 typedef struct {
 	u8 *beg, *end;
 #if DEBUG
@@ -266,13 +277,8 @@ typedef struct {
 } AppCtx;
 
 // forward declarations so home_expand stays next to AppCtx
-enum {
-	STR_MATCH_NOCASE = 1 << 0,
-	STR_MATCH_PREFIX = 1 << 1,
-	STR_MATCH_SUFFIX = 1 << 2,
-};
-static Str str_shave_head(Str, Size);
-static bool str_match(Str, Str, unsigned);
+static Str str_shave(Str, Size, StrFlags);
+static bool str_match(Str, Str, StrFlags);
 static Str str_cat(Arena *, Str, Str);
 
 // A leading `~/` is $HOME, as in a shell; $HOME must be absolute when used.
@@ -283,14 +289,14 @@ typedef struct {
 static HomeExpand
 home_expand(Arena *a, AppCtx *ctx, Str path)
 {
-	if (!str_match(path, S("~/"), STR_MATCH_PREFIX)) {
+	if (!str_match(path, S("~/"), STR_PREFIX)) {
 		return (HomeExpand){ .path = path, .ok = true };
 	}
 	Str home = ctx->env.HOME;
-	if (!str_match(home, S("/"), STR_MATCH_PREFIX)) {
+	if (!str_match(home, S("/"), STR_PREFIX)) {
 		return (HomeExpand){ .path = path, .ok = false };
 	}
-	return (HomeExpand){ .path = str_cat(a, home, str_shave_head(path, 1)),
+	return (HomeExpand){ .path = str_cat(a, home, str_shave(path, 1, STR_HEAD)),
 		.ok = true };
 }
 
@@ -415,14 +421,6 @@ vec__grow(Arena *a, void *data, Size *cap, Size elemsize, Size align)
 
 //////////////////// String utils
 
-static u8
-ascii_tolower(u8 ch)
-{
-	if (ch >= 'A' && ch <= 'Z')
-		return (u8)('a' + (ch - 'A'));
-	return ch;
-}
-
 static bool
 ascii_isdigit(u8 ch)
 {
@@ -430,49 +428,64 @@ ascii_isdigit(u8 ch)
 }
 
 static Str
-str_shave_head(Str s, Size n)
+str_shave(Str s, Size n, StrFlags flags)
 {
-	ASSERT(s.len >= n);
-	ASSERT(n >= 0);
-	if (n > 0) {
-		s.s   += n;
+	ASSERT_STR_FLAGS(flags, STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir == STR_HEAD || dir == STR_TAIL);
+	ASSERT_VALID_STR(s);
+	ASSERT(n >= 0 && n <= s.len);
+	if (dir == STR_HEAD) {
+		if (n > 0) { // NULL + 0 is UB in C
+			s.s += n;
+		}
+		s.len -= n;
+	} else {
 		s.len -= n;
 	}
 	return s;
 }
 
 static Str
-str_shave_tail(Str s, Size n)
+str_grab(Str s, Size n, StrFlags flags)
 {
-	ASSERT(s.len >= n);
-	ASSERT(n >= 0);
-	s.len -= n;
-	return s;
-}
-
-static Str
-str_grab_head(Str s, Size n)
-{
-	ASSERT(s.len >= n);
-	s.len = n;
-	return s;
-}
-
-static Str
-str_grab_tail(Str s, Size n)
-{
-	ASSERT(s.len >= n);
-	ASSERT(n >= 0);
-	if (n) {
-		s.s = (s.s + s.len) - n;
+	ASSERT_STR_FLAGS(flags, STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir == STR_HEAD || dir == STR_TAIL);
+	ASSERT_VALID_STR(s);
+	ASSERT(n >= 0 && n <= s.len);
+	if (dir == STR_TAIL && n > 0) {
+		s.s += s.len - n;
 	}
 	s.len = n;
 	return s;
 }
 
+static Str
+str_from_cstr(const char *s)
+{
+	Str ret = { (u8 *)s, 0 };
+	if (s) {
+		for (; ret.s[ret.len] != '\0'; ++ret.len) {}
+	}
+	return ret;
+}
+
+static Str
+str_from_span(u8 *beg, u8 *end)
+{
+	if (beg == end) {
+		return (Str){ beg, 0 };
+	}
+	ASSERT(beg != NULL && end != NULL && beg < end);
+	return (Str){ beg, end - beg };
+}
+
 static bool
 str_eq(Str a, Str b)
 {
+	ASSERT_VALID_STR(a);
+	ASSERT_VALID_STR(b);
 	if (a.len != b.len) {
 		return false;
 	}
@@ -484,187 +497,171 @@ str_eq(Str a, Str b)
 	return true;
 }
 
-static bool
-str_nocase_eq(Str a, Str b)
+static int
+str_cmp(Str a, Str b)
 {
-	if (a.len != b.len) {
+	ASSERT_VALID_STR(a);
+	ASSERT_VALID_STR(b);
+	Size len = a.len < b.len ? a.len : b.len;
+	for (Size i = 0; i < len; ++i) {
+		if (a.s[i] < b.s[i]) {
+			return -1;
+		} else if (a.s[i] > b.s[i]) {
+			return 1;
+		}
+	}
+	return (a.len == b.len) ? 0 : (a.len < b.len) ? -1 : 1;
+}
+
+static bool
+str_match(Str s, Str match, StrFlags flags)
+{
+	ASSERT_STR_FLAGS(flags, STR_NOCASE | STR_HEAD | STR_TAIL);
+	StrFlags dir = flags & (STR_HEAD | STR_TAIL);
+	ASSERT(dir != (STR_HEAD | STR_TAIL));
+	ASSERT_VALID_STR(s);
+	ASSERT_VALID_STR(match);
+	Str slice = s;
+	if (dir != 0) {
+		if (s.len < match.len) {
+			return false;
+		}
+		slice = str_grab(s, match.len, dir);
+	}
+	if (!(flags & STR_NOCASE)) {
+		return str_eq(slice, match);
+	}
+	if (slice.len != match.len) {
 		return false;
 	}
-	for (Size i = 0; i < a.len; ++i) {
-		if (ascii_tolower(a.s[i]) != ascii_tolower(b.s[i])) {
+	for (Size i = 0; i < slice.len; ++i) {
+		u8 a = slice.s[i];
+		u8 b = match.s[i];
+		if (a >= 'A' && a <= 'Z') {
+			a = (u8)(a + ('a' - 'A'));
+		}
+		if (b >= 'A' && b <= 'Z') {
+			b = (u8)(b + ('a' - 'A'));
+		}
+		if (a != b) {
 			return false;
 		}
 	}
 	return true;
 }
 
-static int
-str_cmp(Str a, Str b)
-{
-	Size l = a.len < b.len ? a.len : b.len;
-	for (Size i = 0; i < l; ++i) {
-		int d = a.s[i] - b.s[i];
-		if (d < 0) {
-			return -1;
-		} else if (d > 0) {
-			return +1;
-		}
-	}
-	return (a.len == b.len) ? 0 :
-	       (a.len < b.len) ? -1 : 1;
-}
-
-static bool
-str_match(Str s, Str match, unsigned flags)
-{
-	ASSERT((flags & ~(STR_MATCH_NOCASE | STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) == 0);
-	ASSERT((flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) != (STR_MATCH_PREFIX | STR_MATCH_SUFFIX));
-	Str slice = s;
-	if (flags & (STR_MATCH_PREFIX | STR_MATCH_SUFFIX)) {
-		if (s.len < match.len) {
-			return false;
-		}
-		slice = (flags & STR_MATCH_PREFIX)
-			? str_grab_head(s, match.len)
-			: str_grab_tail(s, match.len);
-	}
-	return ((flags & STR_MATCH_NOCASE) ? str_nocase_eq : str_eq)(slice, match);
-}
-
 // token ends at s.len or a SP
 static bool
-str_match_tok(Str s, Str match, unsigned flags)
+str_match_tok(Str s, Str match, StrFlags flags)
 {
 	ASSERT(match.len > 0);
-	if (!str_match(s, match, flags | STR_MATCH_PREFIX)) {
+	if (!str_match(s, match, flags | STR_PREFIX)) {
 		return false;
 	}
-	Str rest = str_shave_head(s, match.len);
-	return rest.len == 0 || str_match(rest, S(" "), STR_MATCH_PREFIX);
+	Str rest = str_shave(s, match.len, STR_HEAD);
+	return rest.len == 0 || str_match(rest, S(" "), STR_PREFIX);
 }
 
 static Size
-str_index(Str s, u8 ch)
+str_index(Str s, u8 ch, StrFlags flags)
 {
-	ASSERT(s.len >= 0);
-	for (Size i = 0; i < s.len; ++i) {
+	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
+	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
+	ASSERT_VALID_STR(s);
+	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
+		if (s.s[i - 1] == ch) {
+			return i - 1;
+		}
+	} else for (Size i = 0; i < s.len; ++i) {
 		if (s.s[i] == ch) {
 			return i;
 		}
 	}
-	return -1;
+	return (flags & STR_ENDEX) ? s.len : -1;
 }
 
 static Size
-str_rindex(Str s, u8 ch)
+str_index_set(Str s, Str needles, StrFlags flags)
 {
-	ASSERT(s.len >= 0);
-	for (Size i = s.len - 1; i >= 0; --i) {
-		if (s.s[i] == ch) {
-			return i;
-		}
-	}
-	return -1;
-}
-
-static Size
-str_endex(Str s, u8 ch)
-{
-	Size n = str_index(s, ch);
-	return (n < 0) ? s.len : n;
-}
-
-static Size
-str_index_set(Str s, Str needles)
-{
+	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
+	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
+	ASSERT_VALID_STR(s);
+	ASSERT_VALID_STR(needles);
 	u8 map[256] = {0};
 	for (Size i = 0; i < needles.len; ++i) {
 		map[needles.s[i]] = 1;
 	}
-	for (Size i = 0; i < s.len; ++i) {
+	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
+		if (map[s.s[i - 1]]) {
+			return i - 1;
+		}
+	} else for (Size i = 0; i < s.len; ++i) {
 		if (map[s.s[i]]) {
 			return i;
 		}
 	}
-	return -1;
+	return (flags & STR_ENDEX) ? s.len : -1;
 }
 
-static Size
-str_endex_set(Str s, Str needles)
-{
-	Size n = str_index_set(s, needles);
-	return (n < 0) ? s.len : n;
-}
-
-// similar to go's strings.cut: https://pkg.go.dev/strings#Cut
 static StrPair
-str_chop(Str s, u8 chop)
+str_chop(Str s, u8 delim, StrFlags flags)
 {
+	ASSERT_STR_FLAGS(flags, STR_REVERSE);
 	StrPair ret = {0};
-	Size n = str_endex(s, chop);
-	ret.found = (n < s.len);
-	ret.head  = str_grab_head(s, n);
-	ret.tail  = str_shave_head(s, n + ret.found);
+	Size n = str_index(s, delim, flags);
+	ret.found = n >= 0;
+	if (!ret.found) {
+		n = (flags & STR_REVERSE) ? 0 : s.len;
+	}
+	ret.head = str_grab(s, n, STR_HEAD);
+	ret.tail = str_shave(s, n + (ret.found ? 1 : 0), STR_HEAD);
 	return ret;
 }
 
 static StrPair
-str_rchop(Str s, u8 chop)
+str_chop_set(Str s, Str chopset, StrFlags flags)
 {
+	ASSERT_STR_FLAGS(flags, STR_REVERSE);
 	StrPair ret = {0};
-	Size n = str_rindex(s, chop);
-	ret.found = (n < 0) ? (n = 0) : 1;
-	ret.head  = str_grab_head(s, n);
-	ret.tail  = str_shave_head(s, n + ret.found);
-	return ret;
-}
-
-static StrPair
-str_chop_set(Str s, Str chopset)
-{
-	StrPair ret = {0};
-	Size n = str_endex_set(s, chopset);
-	ret.found = (n < s.len);
-	ret.head  = str_grab_head(s, n);
-	ret.tail  = str_shave_head(s, n + ret.found);
+	Size n = str_index_set(s, chopset, flags);
+	ret.found = n >= 0;
+	if (!ret.found) {
+		n = (flags & STR_REVERSE) ? 0 : s.len;
+	}
+	ret.head = str_grab(s, n, STR_HEAD);
+	ret.tail = str_shave(s, n + (ret.found ? 1 : 0), STR_HEAD);
 	return ret;
 }
 
 static Str
-str_trim_start(Str s, Str trimset)
+str_trim(Str s, Str trimset, StrFlags flags)
 {
-	while (s.len > 0 && str_index(trimset, s.s[0]) >= 0) {
-		s = str_shave_head(s, 1);
+	ASSERT_STR_FLAGS(flags, STR_HEAD | STR_TAIL);
+	ASSERT(flags != 0);
+	ASSERT_VALID_STR(s);
+	ASSERT_VALID_STR(trimset);
+	if (flags & STR_HEAD) {
+		while (s.len > 0 && str_index(trimset, s.s[0], 0x0) >= 0) {
+			s = str_shave(s, 1, STR_HEAD);
+		}
+	}
+	if (flags & STR_TAIL) {
+		while (s.len > 0 && str_index(trimset, s.s[s.len - 1], 0x0) >= 0) {
+			s = str_shave(s, 1, STR_TAIL);
+		}
 	}
 	return s;
 }
 
-static Str
-str_trim_end(Str s, Str trimset)
-{
-	while (s.len > 0 && str_index(trimset, s.s[s.len - 1]) >= 0) {
-		s = str_shave_tail(s, 1);
-	}
-	return s;
-}
-
-static Str
-str_trim(Str s, Str trimset)
-{
-	s = str_trim_start(s, trimset);
-	s = str_trim_end(s, trimset);
-	return s;
-}
-
-// ret.found is irrelevant
+// ret.found is unused
 static StrPair
 str_tokenize(Str s, Str delim)
 {
 	StrPair ret = {0};
-	s = str_trim_start(s, delim);
-	StrPair res = str_chop_set(s, delim);
+	s = str_trim(s, delim, STR_HEAD);
+	StrPair res = str_chop_set(s, delim, 0x0);
 	ret.head = res.head;
-	ret.tail = str_trim_start(res.tail, delim);
+	ret.tail = str_trim(res.tail, delim, STR_HEAD);
 	return ret;
 }
 
@@ -683,41 +680,29 @@ str_hash(Str s)
 }
 
 static Str
-str_from_cstr(char *s)
-{
-	Str ret = { (u8 *)s, 0 };
-	if (s) for (; ret.s[ret.len] != '\0'; ++ret.len) {}
-	return ret;
-}
-
-static Str
-str_from_span(u8 *beg, u8 *end)
-{
-	ASSERT(beg <= end);
-	return (Str){ beg, end - beg };
-}
-
-static Str
 str_dup(Arena *a, Str s)
 {
+	ASSERT_VALID_STR(s);
 	Str ret = { arena_array(a, u8, s.len), s.len };
-	if (s.s == NULL) ASSERT(s.len == 0);
 	for (Size i = 0; i < s.len; ++i) {
 		ret.s[i] = s.s[i];
 	}
 	return ret;
 }
 
+// extends `head` in place if it sits at the arena front
 static Str
 str_cat(Arena *a, Str head, Str tail)
 {
+	ASSERT_VALID_STR(head);
+	ASSERT_VALID_STR(tail);
 	arena_rm_gap(a);
 	if (head.s == NULL || head.s + head.len != a->beg) {
 		head = str_dup(a, head);
 		arena_rm_gap(a);
 	}
 	Str appended = str_dup(a, tail);
-	ASSERT((head.s + head.len) == appended.s);
+	ASSERT(head.len == 0 ? head.s == appended.s : head.s + head.len == appended.s);
 	head.len += appended.len;
 	return head;
 }
@@ -725,8 +710,7 @@ str_cat(Arena *a, Str head, Str tail)
 static char *
 str_to_cstr(Str s, Arena *a)
 {
-	u8 *ret = str_cat(a, s, S("\0")).s;
-	return (char *)ret;
+	return (char *)str_cat(a, s, S("\0")).s;
 }
 
 static bool
@@ -754,7 +738,7 @@ static I64Read str_to_i64(Str s)
 	bool neg = false;
 	if (s.len > 0 && (s.s[0] == '-' || s.s[0] == '+')) {
 		neg = (s.s[0] == '-');
-		s = str_shave_head(s, 1);
+		s = str_shave(s, 1, STR_HEAD);
 	}
 	if (s.len == 0) {
 		return ret;
@@ -991,13 +975,13 @@ opt_next(OptCtx *opt)
 		++opt->args; --opt->nargs;
 		if (str_eq(flag, S("--"))) {
 			return 0;
-		} else if (str_match(flag, S("--"), STR_MATCH_PREFIX) && flag.len > 2) {
-			StrPair c = str_chop(flag, '=');
+		} else if (str_match(flag, S("--"), STR_PREFIX) && flag.len > 2) {
+			StrPair c = str_chop(flag, '=', 0x0);
 			opt->flag = c.head;
 			opt->arg  = c.found ? c.tail : (Str){0};
 			return 1;
-		} else if (str_match(flag, S("-"), STR_MATCH_PREFIX) && flag.len > 1) {
-			opt->cur = str_shave_head(flag, 1);
+		} else if (str_match(flag, S("-"), STR_PREFIX) && flag.len > 1) {
+			opt->cur = str_shave(flag, 1, STR_HEAD);
 			goto shortopt;
 		} else {
 			--opt->args; ++opt->nargs;
@@ -1008,7 +992,7 @@ shortopt:
 		opt->shortopt_buf[0] = '-';
 		opt->shortopt_buf[1] = opt->cur.s[0];
 		opt->flag = (Str){ opt->shortopt_buf, 2 };
-		opt->cur  = str_shave_head(opt->cur, 1);
+		opt->cur  = str_shave(opt->cur, 1, STR_HEAD);
 		return 1;
 	}
 }
@@ -1023,7 +1007,7 @@ opt_arg(OptCtx *opt, Str *out)
 			return 1;
 		}
 	} else {
-		ASSERT(str_match(opt->flag, S("--"), STR_MATCH_PREFIX));
+		ASSERT(str_match(opt->flag, S("--"), STR_PREFIX));
 		if (opt->arg.s != NULL) {
 			*out = opt->arg;
 			opt->arg = (Str){0};
@@ -1047,8 +1031,8 @@ opt(OptCtx *opt, u8 sopt, Str lopt)
 	if (opt->flag.len == 2) {
 		match = sopt && opt->flag.s[1] == sopt;
 	} else {
-		ASSERT(str_match(opt->flag, S("--"), STR_MATCH_PREFIX));
-		match = str_eq(str_shave_head(opt->flag, 2), lopt);
+		ASSERT(str_match(opt->flag, S("--"), STR_PREFIX));
+		match = str_eq(str_shave(opt->flag, 2, STR_HEAD), lopt);
 	}
 	if (match) {
 		opt->flag_accepted = true;

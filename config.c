@@ -30,42 +30,42 @@ cfg_ini_next(CfgIni *in)
 		++in->lineno;
 		// one line: up to the first `\n`, or the rest. A `\r` is data, as
 		// are NUL and any other byte
-		Size nl = str_endex(in->text, '\n');
-		Str line = str_grab_head(in->text, nl);
-		in->text = str_shave_head(in->text, MIN(nl + 1, in->text.len));
-		line = str_trim(line, blanks);
+		Size nl = str_index(in->text, '\n', STR_ENDEX);
+		Str line = str_grab(in->text, nl, STR_HEAD);
+		in->text = str_shave(in->text, MIN(nl + 1, in->text.len), STR_HEAD);
+		line = str_trim(line, blanks, STR_HEAD | STR_TAIL);
 		if (line.len == 0) {
 			continue;
 		}
 		in->err_line = line;
 
-		if (str_match(line, S(";"), STR_MATCH_PREFIX) ||
-		    str_match(line, S("#"), STR_MATCH_PREFIX)) {
+		if (str_match(line, S(";"), STR_PREFIX) ||
+		    str_match(line, S("#"), STR_PREFIX)) {
 			continue; // whole lines only
-		} else if (str_match(line, S("["), STR_MATCH_PREFIX)) {
+		} else if (str_match(line, S("["), STR_PREFIX)) {
 			// `[x`, `[]` and `[x] junk` are malformed; the name is kept
 			// verbatim, so it may hold a NUL or a `:`
-			if (!str_match(line, S("]"), STR_MATCH_SUFFIX) || line.len < 3) {
+			if (!str_match(line, S("]"), STR_SUFFIX) || line.len < 3) {
 				return CFG_INI_ERR;
 			}
-			in->section = str_grab_head(str_shave_head(line, 1), line.len - 2);
+			in->section = str_grab(str_shave(line, 1, STR_HEAD), line.len - 2, STR_HEAD);
 			return CFG_INI_SEC;
 		}
 
 		// the first separator wins, so a value may hold `=` and `:`
-		Size sep = str_endex_set(line, S("=:"));
+		Size sep = str_index_set(line, S("=:"), STR_ENDEX);
 		if (sep == line.len) {
 			return CFG_INI_ERR;
 		}
-		Str key = str_trim_end(str_grab_head(line, sep), blanks);
+		Str key = str_trim(str_grab(line, sep, STR_HEAD), blanks, STR_TAIL);
 		if (key.len == 0) {
 			return CFG_INI_ERR;
 		}
-		Str val = str_trim_start(str_shave_head(line, sep + 1), blanks);
+		Str val = str_trim(str_shave(line, sep + 1, STR_HEAD), blanks, STR_HEAD);
 		// unquoting is span arithmetic, and only the outer quotes
-		if (val.len >= 2 && str_match(val, S("\""), STR_MATCH_PREFIX) &&
-		    str_match(val, S("\""), STR_MATCH_SUFFIX)) {
-			val = str_grab_head(str_shave_head(val, 1), val.len - 2);
+		if (val.len >= 2 && str_match(val, S("\""), STR_PREFIX) &&
+		    str_match(val, S("\""), STR_SUFFIX)) {
+			val = str_grab(str_shave(val, 1, STR_HEAD), val.len - 2, STR_HEAD);
 		}
 		in->key = key;
 		in->val = val;
@@ -82,7 +82,7 @@ cfg_ini_next(CfgIni *in)
 static Str
 cfg_decode(Arena *a, Str s)
 {
-	if (str_index(s, '\\') < 0) {
+	if (str_index(s, '\\', 0x0) < 0) {
 		return s;
 	}
 	// decoding never grows, so one byte of arena for each byte of input is
@@ -149,7 +149,7 @@ static CfgKey
 cfg_key(Str name)
 {
 	for (Size i = 0; i < ARRLEN(CFG_KEYS); ++i) {
-		if (str_nocase_eq(name, CFG_KEYS[i].name)) {
+		if (str_match(name, CFG_KEYS[i].name, STR_NOCASE)) {
 			return CFG_KEYS[i].key;
 		}
 	}
@@ -254,12 +254,12 @@ cfg_duration(Str s)
 {
 	Dur ret = {0};
 	i64 mult = 1000; // plain digits are seconds
-	if (str_match(s, S("s"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
-		s = str_shave_tail(s, 1); mult = 1000;
-	} else if (str_match(s, S("m"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
-		s = str_shave_tail(s, 1); mult = 60 * 1000;
-	} else if (str_match(s, S("h"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE)) {
-		s = str_shave_tail(s, 1); mult = 60 * 60 * 1000;
+	if (str_match(s, S("s"), STR_SUFFIX | STR_NOCASE)) {
+		s = str_shave(s, 1, STR_TAIL); mult = 1000;
+	} else if (str_match(s, S("m"), STR_SUFFIX | STR_NOCASE)) {
+		s = str_shave(s, 1, STR_TAIL); mult = 60 * 1000;
+	} else if (str_match(s, S("h"), STR_SUFFIX | STR_NOCASE)) {
+		s = str_shave(s, 1, STR_TAIL); mult = 60 * 60 * 1000;
 	}
 	I64Read n = str_to_i64(s);
 	if (!n.ok || n.n <= 0) {
@@ -333,8 +333,8 @@ cfg_has_non_ascii(Str s)
 static bool
 cfg_path_ok(Str s)
 {
-	return str_match(s, S("/"), STR_MATCH_PREFIX) ||
-	       str_match(s, S("~/"), STR_MATCH_PREFIX);
+	return str_match(s, S("/"), STR_PREFIX) ||
+	       str_match(s, S("~/"), STR_PREFIX);
 }
 
 static CfgLoad
@@ -358,16 +358,16 @@ cfg_load(Arena *a, Out *eout, Str path, Str text, Str want)
 		if (type == CFG_INI_SEC) {
 			cur = NULL;
 			Str sec = in.section;
-			if (str_nocase_eq(sec, S("general"))) {
+			if (str_match(sec, S("general"), STR_NOCASE)) {
 				cur = &gen;
-			} else if (str_match(sec, S("target:"), STR_MATCH_PREFIX | STR_MATCH_NOCASE)) {
+			} else if (str_match(sec, S("target:"), STR_PREFIX | STR_NOCASE)) {
 				// everything after `target:` is an exact name, since mbsync
 				// looks a channel up with strcmp
-				Str name = str_shave_head(sec, SIZEOF("target:") - 1);
+				Str name = str_shave(sec, SIZEOF("target:") - 1, STR_HEAD);
 				if (name.len == 0) {
 					cfg_log(eout, LOG_WARN, path, in.lineno, S("ignoring section `["),
 						sec, S("]`: empty target name"));
-				} else if (str_index(name, '/') >= 0) {
+				} else if (str_index(name, '/', 0x0) >= 0) {
 					cfg_log(eout, LOG_WARN, path, in.lineno, S("ignoring section `["),
 						sec, S("]`: target name cannot contain `/`"));
 				} else if (str_eq(name, want)) {
@@ -549,8 +549,8 @@ cfg_finalize(Arena *a, Out *eout, Str path, CfgRead *gen, CfgRead *tgt, Size tgt
 		Str *list = arena_array(a, Str, n);
 		Size cnt = 0;
 		for (;;) {
-			StrPair c = str_chop(rest, ',');
-			Str e = str_trim(c.head, blanks);
+			StrPair c = str_chop(rest, ',', 0x0);
+			Str e = str_trim(c.head, blanks, STR_HEAD | STR_TAIL);
 			if (e.len == 0) {
 				return cfg_fail(eout, path, m[K_IDLE].line, CFG_TGT(want),
 					S("empty `idle` entry"));

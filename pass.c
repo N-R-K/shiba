@@ -22,7 +22,7 @@ pass_valid(Str s, Size *len)
 		return false;
 	}
 	Size n = s.len;
-	if (str_match(s, S("\n"), STR_MATCH_SUFFIX)) {
+	if (str_match(s, S("\n"), STR_SUFFIX)) {
 		--n;
 	}
 	if (n == 0) {
@@ -62,7 +62,7 @@ pass_file(AppCtx *ctx, Out *eout, Str path, Str secure)
 			S("cannot expand `~/` without an absolute $HOME"));
 	}
 	Str resolved = hm.path;
-	if (!str_match(resolved, S("/"), STR_MATCH_PREFIX)) {
+	if (!str_match(resolved, S("/"), STR_PREFIX)) {
 		return pass_fail(eout, S("file"), S("path must be absolute"));
 	}
 	if (resolved.len >= secure.len) {
@@ -82,7 +82,7 @@ pass_file(AppCtx *ctx, Out *eout, Str path, Str secure)
 	if (!pass_valid(f.text, &len)) {
 		return pass_fail(eout, S("file"), pass_bad_reason(f.text));
 	}
-	return (PassLoad){ .ok = true, .pass = str_grab_head(f.text, len) };
+	return (PassLoad){ .ok = true, .pass = str_grab(f.text, len, STR_HEAD) };
 }
 
 static OsWait
@@ -206,7 +206,7 @@ pass_command(AppCtx *ctx, Out *eout, Str command, Str secure)
 	if (!pass_valid(pass, &len)) {
 		return pass_fail(eout, S("command"), pass_bad_reason(pass));
 	}
-	return (PassLoad){ .ok = true, .pass = str_grab_head(pass, len) };
+	return (PassLoad){ .ok = true, .pass = str_grab(pass, len, STR_HEAD) };
 }
 
 static PassLoad

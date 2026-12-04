@@ -91,9 +91,9 @@ fuzz_one(const u8 *data, size_t size)
 			break;
 		}
 		if (t == CFG_INI_SEC && found.s == NULL &&
-		    str_match(in.section, S("target:"), STR_MATCH_PREFIX | STR_MATCH_NOCASE) &&
+		    str_match(in.section, S("target:"), STR_PREFIX | STR_NOCASE) &&
 		    in.section.len > SIZEOF("target:") - 1) {
-			found = str_shave_head(in.section, SIZEOF("target:") - 1);
+			found = str_shave(in.section, SIZEOF("target:") - 1, STR_HEAD);
 		}
 		check_span(text.s, len, in.key);
 		check_span(text.s, len, in.val);
@@ -114,7 +114,7 @@ fuzz_one(const u8 *data, size_t size)
 	// else the input's first line, cut short so that both a name that matches
 	// and one that does not are reachable.
 	Str want = found.s ? found
-		: str_grab_head(text, MIN(str_endex(text, '\n'), 16));
+		: str_grab(text, MIN(str_index(text, '\n', STR_ENDEX), 16), STR_HEAD);
 	CfgLoad got = cfg_load(&a, eout, S("config.ini"), text, want);
 	if (got.ok) {
 		check_target(got);

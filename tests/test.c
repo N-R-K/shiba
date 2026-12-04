@@ -147,26 +147,26 @@ test_str_shave_grab(void)
 {
 	static const Str s = SC("hello");
 
-	Str h = str_shave_head(s, 2);
+	Str h = str_shave(s, 2, STR_HEAD);
 	CHECK(h.len == 3 && h.s == s.s+2);
 	CHECK(s.len == 5 && s.s[0] == 'h'); // borrows, never mutates
-	CHECK(str_shave_head(s, 0).s == s.s);
+	CHECK(str_shave(s, 0, STR_HEAD).s == s.s);
 
 	Str sp = str_from_span(s.s+1, s.s+3);
 	CHECK(sp.len == 2 && sp.s == s.s+1);
 	check_str(str_from_span(s.s, s.s), (Str){0});
 	check_str(str_from_cstr("hi"), S("hi"));
 
-	Str t = str_shave_tail(s, 2);
+	Str t = str_shave(s, 2, STR_TAIL);
 	CHECK(t.len == 3 && t.s == s.s);
 
-	Str gh = str_grab_head(s, 2);
+	Str gh = str_grab(s, 2, STR_HEAD);
 	CHECK(gh.len == 2 && gh.s == s.s);
-	CHECK(str_grab_head(s, 0).len == 0);
+	CHECK(str_grab(s, 0, STR_HEAD).len == 0);
 
-	Str gt = str_grab_tail(s, 2);
+	Str gt = str_grab(s, 2, STR_TAIL);
 	CHECK(gt.len == 2 && gt.s == s.s+3);
-	CHECK(str_grab_tail(s, 0).len == 0);
+	CHECK(str_grab(s, 0, STR_TAIL).len == 0);
 }
 
 static void
@@ -178,9 +178,9 @@ test_str_eq_cmp(void)
 	CHECK(!str_eq(S("abc"), S("ab")));
 	CHECK(!str_eq(S("abc"), S("abcd")));
 
-	CHECK(str_nocase_eq(S("AbC"), S("aBc")));
-	CHECK(!str_nocase_eq(S("abc"), S("abd")));
-	CHECK(!str_nocase_eq(S("ab"), S("abc")));
+	CHECK(str_match(S("AbC"), S("aBc"), STR_NOCASE));
+	CHECK(!str_match(S("abc"), S("abd"), STR_NOCASE));
+	CHECK(!str_match(S("ab"), S("abc"), STR_NOCASE));
 
 	CHECK(str_cmp(S("abc"), S("abc")) == 0);
 	CHECK(str_cmp(S("abc"), S("abd")) == -1);
@@ -194,77 +194,88 @@ test_str_eq_cmp(void)
 static void
 test_str_match(void)
 {
-	CHECK(str_match(S("hello world"), S("hello"), STR_MATCH_PREFIX));
-	CHECK(!str_match(S("hello world"), S("HELLO"), STR_MATCH_PREFIX));
-	CHECK(str_match(S("hello world"), S("HELLO"), STR_MATCH_PREFIX | STR_MATCH_NOCASE));
-	CHECK(str_match(S(""), S(""), STR_MATCH_PREFIX));
-	CHECK(!str_match(S("hi"), S("hiho"), STR_MATCH_PREFIX));
+	CHECK(str_match(S("hello world"), S("hello"), STR_PREFIX));
+	CHECK(!str_match(S("hello world"), S("HELLO"), STR_PREFIX));
+	CHECK(str_match(S("hello world"), S("HELLO"), STR_PREFIX | STR_NOCASE));
+	CHECK(str_match(S(""), S(""), STR_PREFIX));
+	CHECK(!str_match(S("hi"), S("hiho"), STR_PREFIX));
 
-	CHECK(str_match(S("hello world"), S("world"), STR_MATCH_SUFFIX));
-	CHECK(!str_match(S("hello world"), S("WORLD"), STR_MATCH_SUFFIX));
-	CHECK(str_match(S("hello world"), S("WORLD"), STR_MATCH_SUFFIX | STR_MATCH_NOCASE));
-	CHECK(str_match(S("hello world"), S(""), STR_MATCH_SUFFIX));
-	CHECK(!str_match(S("hi"), S("hiho"), STR_MATCH_SUFFIX));
+	CHECK(str_match(S("hello world"), S("world"), STR_SUFFIX));
+	CHECK(!str_match(S("hello world"), S("WORLD"), STR_SUFFIX));
+	CHECK(str_match(S("hello world"), S("WORLD"), STR_SUFFIX | STR_NOCASE));
+	CHECK(str_match(S("hello world"), S(""), STR_SUFFIX));
+	CHECK(!str_match(S("hi"), S("hiho"), STR_SUFFIX));
 
-	CHECK(str_match(S("hello"), S("hello"), 0));
-	CHECK(!str_match(S("hello"), S("HELLO"), 0));
-	CHECK(str_match(S("hello"), S("HELLO"), STR_MATCH_NOCASE));
-	CHECK(!str_match(S("hello world"), S("hello"), 0));
-	CHECK(!str_match(S("hello world"), S("world"), 0));
+	CHECK(str_match(S("hello"), S("hello"), 0x0));
+	CHECK(!str_match(S("hello"), S("HELLO"), 0x0));
+	CHECK(str_match(S("hello"), S("HELLO"), STR_NOCASE));
+	CHECK(!str_match(S("hello world"), S("hello"), 0x0));
+	CHECK(!str_match(S("hello world"), S("world"), 0x0));
 }
 
 static void
 test_str_index(void)
 {
-	CHECK(str_index(S("abcabc"), 'b') == 1);
-	CHECK(str_index(S("abc"), 'z') == -1);
-	CHECK(str_index(S(""), 'a') == -1);
-	CHECK(str_rindex(S("abcabc"), 'b') == 4);
-	CHECK(str_rindex(S("abc"), 'z') == -1);
+	CHECK(str_index(S("abcabc"), 'b', 0x0) == 1);
+	CHECK(str_index(S("abc"), 'z', 0x0) == -1);
+	CHECK(str_index(S(""), 'a', 0x0) == -1);
+	CHECK(str_index(S("abcabc"), 'b', STR_REVERSE) == 4);
+	CHECK(str_index(S("abc"), 'z', STR_REVERSE) == -1);
 
-	CHECK(str_endex(S("abcabc"), 'b') == 1);
-	CHECK(str_endex(S("abc"), 'z') == 3); // not found is the length
-	CHECK(str_index_set(S("abc"), S("xby")) == 1);
-	CHECK(str_index_set(S("abc"), S("xyz")) == -1);
-	CHECK(str_endex_set(S("abc"), S("xby")) == 1);
-	CHECK(str_endex_set(S("abc"), S("xyz")) == 3);
+	CHECK(str_index(S("abcabc"), 'b', STR_ENDEX) == 1);
+	CHECK(str_index(S("abc"), 'z', STR_ENDEX) == 3); // not found is the length
+	CHECK(str_index_set(S("abc"), S("xby"), 0x0) == 1);
+	CHECK(str_index_set(S("abc"), S("xyz"), 0x0) == -1);
+	CHECK(str_index_set(S("abcabc"), S("b"), STR_REVERSE) == 4);
+	CHECK(str_index_set(S("abc"), S("xyz"), STR_REVERSE) == -1);
+	CHECK(str_index_set(S("abc"), S("xby"), STR_ENDEX) == 1);
+	CHECK(str_index_set(S("abc"), S("xyz"), STR_ENDEX) == 3);
 }
 
 static void
 test_str_chop(void)
 {
-	StrPair c = str_chop(S("a=b"), '=');
+	StrPair c = str_chop(S("a=b"), '=', 0x0);
 	CHECK(c.found);
 	check_str(c.head, S("a"));
 	check_str(c.tail, S("b"));
 
-	c = str_chop(S("ab"), '='); // not found
+	c = str_chop(S("ab"), '=', 0x0); // not found
 	CHECK(!c.found);
 	check_str(c.head, S("ab"));
 	CHECK(c.tail.len == 0 && c.tail.s == S("ab").s+2);
 
-	c = str_chop(S("=b"), '=');
+	c = str_chop(S("=b"), '=', 0x0);
 	CHECK(c.found && c.head.len == 0);
 	check_str(c.tail, S("b"));
 
-	c = str_rchop(S("a=b=c"), '=');
+	c = str_chop(S("a=b=c"), '=', STR_REVERSE);
 	CHECK(c.found);
 	check_str(c.head, S("a=b"));
 	check_str(c.tail, S("c"));
 
-	c = str_rchop(S("abc"), '='); // not found
+	c = str_chop(S("abc"), '=', STR_REVERSE); // not found
 	CHECK(!c.found && c.head.len == 0);
 	check_str(c.tail, S("abc"));
 
-	c = str_chop_set(S("a,b|c"), S(",|"));
+	c = str_chop_set(S("a,b|c"), S(",|"), 0x0);
 	CHECK(c.found);
 	check_str(c.head, S("a"));
 	check_str(c.tail, S("b|c"));
 
-	c = str_chop_set(S("ab"), S(",|")); // not found
+	c = str_chop_set(S("ab"), S(",|"), 0x0); // not found
 	CHECK(!c.found);
 	check_str(c.head, S("ab"));
 	CHECK(c.tail.len == 0);
+
+	c = str_chop_set(S("a,b|c"), S(",|"), STR_REVERSE);
+	CHECK(c.found);
+	check_str(c.head, S("a,b"));
+	check_str(c.tail, S("c"));
+
+	c = str_chop_set(S("abc"), S(",|"), STR_REVERSE); // not found
+	CHECK(!c.found && c.head.len == 0);
+	check_str(c.tail, S("abc"));
 
 	StrPair t = str_tokenize(S("  a, b ,c"), S(", "));
 	check_str(t.head, S("a"));
@@ -278,12 +289,12 @@ static void
 test_str_trim(void)
 {
 	static const Str ws = SC(" \t\n");
-	check_str(str_trim(S("\t x \n"), ws), S("x"));
-	check_str(str_trim(S("x"), ws), S("x"));
-	check_str(str_trim(S(""), ws), S(""));
-	check_str(str_trim(S("   "), ws), S(""));
-	check_str(str_trim_start(S(" x "), ws), S("x "));
-	check_str(str_trim_end(S(" x "), ws), S(" x"));
+	check_str(str_trim(S("\t x \n"), ws, STR_HEAD | STR_TAIL), S("x"));
+	check_str(str_trim(S("x"), ws, STR_HEAD | STR_TAIL), S("x"));
+	check_str(str_trim(S(""), ws, STR_HEAD | STR_TAIL), S(""));
+	check_str(str_trim(S("   "), ws, STR_HEAD | STR_TAIL), S(""));
+	check_str(str_trim(S(" x "), ws, STR_HEAD), S("x "));
+	check_str(str_trim(S(" x "), ws, STR_TAIL), S(" x"));
 }
 
 static void

@@ -655,7 +655,7 @@ conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 	*t = (ConnTls){0};
 	c->impl = t;
 	t->fd = -1;
-	if (host.len <= 0 || str_index(host, '\0') >= 0
+	if (host.len <= 0 || str_index(host, '\0', 0x0) >= 0
 	    || host.len > (Size)TLS_HOST_MAX) {
 		Out o = conn_err_begin(t);
 		out_str(&o, S("invalid host name"));

@@ -46,13 +46,13 @@ log_lvl_apply(Out *eout, Str list)
 		list = res.tail;
 
 		LogLVL bit = 0;
-		bool negate = str_match(name, S("-"), STR_MATCH_PREFIX);
-		name = str_shave_head(name, negate);
+		bool negate = str_match(name, S("-"), STR_PREFIX);
+		name = str_shave(name, negate, STR_HEAD);
 		if (name.len == 0) {
 			return cli_error(eout, S("log lvl cannot be empty"));
 		}
 		for (int i = 0; i < ARRLEN(LOG_MAP); ++i) {
-			if (str_nocase_eq(name, LOG_MAP[i].name)) {
+			if (str_match(name, LOG_MAP[i].name, STR_NOCASE)) {
 				bit = LOG_MAP[i].lvl;
 				break;
 			}
@@ -88,7 +88,7 @@ cfg_path(AppCtx *ctx, Str cli)
 	}
 	Str xdg = ctx->env.XDG_CONFIG_HOME;
 	if (xdg.len > 0) {
-		if (!str_match(xdg, S("/"), STR_MATCH_PREFIX)) {
+		if (!str_match(xdg, S("/"), STR_PREFIX)) {
 			ret.err = S("$XDG_CONFIG_HOME must be absolute");
 			return ret;
 		}
@@ -119,7 +119,7 @@ lock_dir_resolve(Arena *a, AppCtx *ctx, Str cli, Str cfg)
 		return home_expand(a, ctx, cfg);
 	}
 	Str tmp = ctx->env.TMPDIR;
-	if (!str_match(tmp, S("/"), STR_MATCH_PREFIX)) {
+	if (!str_match(tmp, S("/"), STR_PREFIX)) {
 		return (HomeExpand){ .path = S("/tmp/shiba"), .ok = true };
 	}
 	return (HomeExpand){ .path = str_cat(a, tmp, S("/shiba")), .ok = true };
@@ -929,7 +929,7 @@ shiba_run(AppCtx *ctx, Str *args, Size nargs)
 			S("`: $HOME is unset or not absolute"));
 	}
 	Str ldir = hd.path;
-	if (!str_match(ldir, S("/"), STR_MATCH_PREFIX)) {
+	if (!str_match(ldir, S("/"), STR_PREFIX)) {
 		return cli_error(eout, S("lock dir `"), ldir, S("` must be absolute"));
 	}
 	Str lpath = lock_path(&scratch, ldir, cfg.tgt.mbsync_channel);

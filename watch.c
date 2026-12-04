@@ -69,8 +69,8 @@ watch_path(Watch *w, Str dir, Str name)
 	}
 	Out mem = out_mem_create(w->paths + w->pool, WATCH_PATH_POOL - w->pool);
 	out_str(&mem, dir);
-	if (dir.len > 0 && !str_match(dir, S("/"), STR_MATCH_SUFFIX) &&
-	    name.len > 0 && !str_match(name, S("/"), STR_MATCH_PREFIX)) {
+	if (dir.len > 0 && !str_match(dir, S("/"), STR_SUFFIX) &&
+	    name.len > 0 && !str_match(name, S("/"), STR_PREFIX)) {
 		out_str(&mem, S("/"));
 	}
 	out_str(&mem, name);
@@ -186,9 +186,9 @@ watch_remove_subtree(Watch *w, Str prefix)
 			continue;
 		}
 		Str path = watch_slot_path(w, s);
-		if (str_match(path, prefix, STR_MATCH_PREFIX) &&
+		if (str_match(path, prefix, STR_PREFIX) &&
 		    (path.len == prefix.len ||
-		     str_match(str_shave_head(path, prefix.len), S("/"), STR_MATCH_PREFIX))) {
+		     str_match(str_shave(path, prefix.len, STR_HEAD), S("/"), STR_PREFIX))) {
 			watch_remove(w, i);
 		}
 	}

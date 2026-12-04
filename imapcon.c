@@ -196,7 +196,7 @@ imap_con_astring(ImapCon *c, Out *o, Str s)
 		if (ch == '"' || ch == '\\') {
 			out_str(o, S("\\"));
 		}
-		out_str(o, str_grab_head(str_shave_head(s, i), 1));
+		out_str(o, str_grab(str_shave(s, i, STR_HEAD), 1, STR_HEAD));
 	}
 	out_str(o, S("\""));
 	if (o->err) {

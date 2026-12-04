@@ -15,7 +15,7 @@ static bool
 contains(Str hay, Str needle)
 {
 	for (Size i = 0; i + needle.len <= hay.len; ++i) {
-		if (str_match(str_shave_head(hay, i), needle, STR_MATCH_PREFIX)) {
+		if (str_match(str_shave(hay, i, STR_HEAD), needle, STR_PREFIX)) {
 			return true;
 		}
 	}
@@ -26,7 +26,7 @@ static bool
 contains_nocase(Str hay, Str needle)
 {
 	for (Size i = 0; i + needle.len <= hay.len; ++i) {
-		if (str_match(str_shave_head(hay, i), needle, STR_MATCH_PREFIX | STR_MATCH_NOCASE)) {
+		if (str_match(str_shave(hay, i, STR_HEAD), needle, STR_PREFIX | STR_NOCASE)) {
 			return true;
 		}
 	}
@@ -327,7 +327,7 @@ main(int argc, char **argv)
 	int status = 1;
 	if (want_ok) {
 		Str head = { resp, got };
-		if (done && str_match(head, S("HTTP/"), STR_MATCH_PREFIX)) {
+		if (done && str_match(head, S("HTTP/"), STR_PREFIX)) {
 			status = 0;
 		} else {
 			fprintf(stderr, "FAIL ok: no HTTP response, got %d, err `%.*s`\n",
