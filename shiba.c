@@ -92,15 +92,13 @@ cfg_path(AppCtx *ctx, Str cli)
 			ret.err = S("$XDG_CONFIG_HOME must be absolute");
 			return ret;
 		}
-		Str dir = str_cat(&ctx->mem, xdg, S("/shiba"));
-		ret.path = str_cat(&ctx->mem, dir, S("/shiba.conf"));
+		ret.path = str_cat(&ctx->mem, xdg, S("/shiba/shiba.conf"));
 		ret.ok = true;
 		return ret;
 	}
 	Str home = ctx->env.HOME;
 	if (home.len > 0) {
-		Str dir = str_cat(&ctx->mem, home, S("/.config/shiba"));
-		ret.path = str_cat(&ctx->mem, dir, S("/shiba.conf"));
+		ret.path = str_cat(&ctx->mem, home, S("/.config/shiba/shiba.conf"));
 		ret.ok = true;
 		return ret;
 	}
