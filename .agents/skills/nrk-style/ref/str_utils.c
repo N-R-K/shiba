@@ -17,7 +17,8 @@ str_cmp(Str a, Str b)
 static Size
 str_index_set(Str s, Str needles, StrFlags flags)
 {
-	ASSERT_STR_FLAGS(flags, STR_REVERSE);
+	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
+	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
 	ASSERT_VALID_STR(s);
 	ASSERT_VALID_STR(needles);
 	u8 map[256] = {0};
@@ -33,7 +34,7 @@ str_index_set(Str s, Str needles, StrFlags flags)
 			return i;
 		}
 	}
-	return -1;
+	return (flags & STR_ENDEX) ? s.len : -1;
 }
 
 static Size

@@ -17,6 +17,7 @@ typedef enum StrFlags {
 	STR_REVERSE = 1 << 1,
 	STR_HEAD    = 1 << 2,  STR_START = STR_HEAD, STR_PREFIX = STR_HEAD,
 	STR_TAIL    = 1 << 3,  STR_END   = STR_TAIL, STR_SUFFIX = STR_TAIL,
+	STR_ENDEX   = 1 << 4,
 } StrFlags;
 
 #define S(X)   ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
@@ -140,7 +141,8 @@ str_match(Str s, Str match, StrFlags flags)
 static Size
 str_index(Str s, u8 ch, StrFlags flags)
 {
-	ASSERT_STR_FLAGS(flags, STR_REVERSE);
+	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
+	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
 	ASSERT_VALID_STR(s);
 	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
 		if (s.s[i - 1] == ch) {
@@ -151,7 +153,7 @@ str_index(Str s, u8 ch, StrFlags flags)
 			return i;
 		}
 	}
-	return -1;
+	return (flags & STR_ENDEX) ? s.len : -1;
 }
 
 static StrPair
