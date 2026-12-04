@@ -227,9 +227,9 @@ cfg_fail(Out *eout, Str path, Size line, Str *sv, Size n)
 #define cfg_fail(O, P, L, ...) cfg_fail((O), (P), (L), \
 	(Str []){ __VA_ARGS__ }, ARRLEN((Str []){ __VA_ARGS__ }))
 
-// A duration: digits with an optional case-insensitive `s`, `m` or `h` suffix,
-// positive, multiplied into milliseconds. `res` tells the two failures apart,
-// since they are worded differently.
+// A duration: digits with an optional case-insensitive `ms`, `s`, `m` or `h`
+// suffix, positive, multiplied into milliseconds. `res` tells the two failures
+// apart, since they are worded differently.
 typedef enum {
 	DUR_OK,
 	DUR_BAD, // malformed, or not positive
@@ -254,7 +254,10 @@ cfg_duration(Str s)
 {
 	Dur ret = {0};
 	i64 mult = 1000; // plain digits are seconds
-	if (str_match(s, S("s"), STR_SUFFIX | STR_NOCASE)) {
+	// `ms` ends in `s`, so it must be tried first
+	if (str_match(s, S("ms"), STR_SUFFIX | STR_NOCASE)) {
+		s = str_shave(s, 2, STR_TAIL); mult = 1;
+	} else if (str_match(s, S("s"), STR_SUFFIX | STR_NOCASE)) {
 		s = str_shave(s, 1, STR_TAIL); mult = 1000;
 	} else if (str_match(s, S("m"), STR_SUFFIX | STR_NOCASE)) {
 		s = str_shave(s, 1, STR_TAIL); mult = 60 * 1000;

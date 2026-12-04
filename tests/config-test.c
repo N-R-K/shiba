@@ -628,6 +628,8 @@ test_load_rules(void)
 	BAD(GOOD "debounce = 1e3\n", 6, "config.ini:6: target `primary`: bad duration `1e3`");
 	BAD(GOOD "retry_backoff = s\n", 6,
 		"config.ini:6: target `primary`: bad duration `s`");
+	BAD(GOOD "retry_backoff = ms\n", 6,
+		"config.ini:6: target `primary`: bad duration `ms`");
 	// ... and one whose multiply would overflow
 	BAD(GOOD "debounce = 9999999999999999s\n", 6, "config.ini:6: target `primary`:"
 		" duration `9999999999999999s` is too large");
@@ -960,6 +962,9 @@ test_load_durations(void)
 	check_dur(GOOD "safety_net_interval = 2h\n", 2 * 60 * 60 * 1000);
 	check_dur(GOOD "safety_net_interval = 2H\n", 2 * 60 * 60 * 1000);
 	check_dur(GOOD "safety_net_interval = +2\n", 2 * 1000); // str_to_i64's sign
+	check_dur(GOOD "safety_net_interval = 250ms\n", 250);
+	check_dur(GOOD "safety_net_interval = 2MS\n", 2);
+	check_dur(GOOD "safety_net_interval = +2ms\n", 2);
 	// each of the six shared keys is one
 	Arena a = fresh_arena();
 	Out *eout = eout_new(&a);
