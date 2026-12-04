@@ -668,6 +668,7 @@ str_tokenize(Str s, Str delim)
 static u64
 str_hash(Str s)
 {
+	ASSERT_VALID_STR(s);
 	u64 h = 55555;
 	for (Size i = 0; i < s.len; ++i) {
 		h ^= s.s[i];
@@ -716,7 +717,7 @@ str_to_cstr(Str s, Arena *a)
 static bool
 str_is_digits(Str s)
 {
-	ASSERT(s.len >= 0);
+	ASSERT_VALID_STR(s);
 	for (Size i = 0; i < s.len; ++i) {
 		if (!ascii_isdigit(s.s[i])) {
 			return false;
@@ -735,6 +736,7 @@ typedef struct {
 static I64Read str_to_i64(Str s)
 {
 	I64Read ret = {0};
+	ASSERT_VALID_STR(s);
 	bool neg = false;
 	if (s.len > 0 && (s.s[0] == '-' || s.s[0] == '+')) {
 		neg = (s.s[0] == '-');
@@ -763,6 +765,7 @@ static I64Read str_to_i64(Str s)
 static Str
 str_from_i64(u8 *buf, Size size, i64 n)
 {
+	ASSERT(size >= 20); // INT64_MIN: 19 digits and a sign
 	u8 *end = buf + size, *p = end;
 	int neg = n < 0 ? -1 : 1;
 	do {
@@ -839,7 +842,7 @@ out_mem_create(u8 *buf, Size bufsize)
 {
 	Out ret = {0};
 	ret.buf = ret.off = buf;
-	ret.end = bufsize ? buf+bufsize : 0;
+	ret.end = bufsize > 0 ? buf + bufsize : buf;
 	ret.fd = -1;
 	return ret;
 }
@@ -847,7 +850,7 @@ out_mem_create(u8 *buf, Size bufsize)
 static Str
 out_mem_finalize(Out *o)
 {
-	Str ret = { o->buf, o->off - o->buf };
+	Str ret = str_from_span(o->buf, o->off);
 	return ret;
 }
 

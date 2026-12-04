@@ -348,6 +348,7 @@ conn_connect_err(ConnTls *t)
 static void
 tls_resolve(Str host, u16 port, Arena scratch)
 {
+	ASSERT(host.len > 0 && host.s != NULL && host.len <= TLS_HOST_MAX);
 	TlsState *s = &tls_state;
 	if (s->dns_cached && s->dns_port == port && s->dns_hostlen == host.len
 	    && memcmp(s->dns_host, host.s, (size_t)host.len) == 0) {

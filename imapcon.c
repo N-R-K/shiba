@@ -154,6 +154,7 @@ imap_con_alert(ImapCon *c)
 	// hostile server cannot drive it.
 	u8 clean[SIZEOF(c->cls.prefix) + 1];
 	Str line = c->cls.line;
+	ASSERT(line.len <= SIZEOF(clean));
 	Size n = 0;
 	for (Size i = 0; i < line.len; ++i) {
 		u8 ch = line.s[i];
