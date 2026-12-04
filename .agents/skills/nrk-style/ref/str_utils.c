@@ -101,12 +101,12 @@ str_trim(Str s, Str trimset, StrFlags flags)
 	ASSERT_VALID_STR(s);
 	ASSERT_VALID_STR(trimset);
 	if (flags & STR_HEAD) {
-		while (s.len > 0 && str_index(trimset, s.s[0], 0) >= 0) {
+		while (s.len > 0 && str_index(trimset, s.s[0], 0x0) >= 0) {
 			s = str_shave(s, 1, STR_HEAD);
 		}
 	}
 	if (flags & STR_TAIL) {
-		while (s.len > 0 && str_index(trimset, s.s[s.len - 1], 0) >= 0) {
+		while (s.len > 0 && str_index(trimset, s.s[s.len - 1], 0x0) >= 0) {
 			s = str_shave(s, 1, STR_TAIL);
 		}
 	}
@@ -119,7 +119,7 @@ str_tokenize(Str s, Str delim)
 {
 	StrPair ret = {0};
 	s = str_trim(s, delim, STR_HEAD);
-	StrPair res = str_chop_set(s, delim, 0);
+	StrPair res = str_chop_set(s, delim, 0x0);
 	ret.head = res.head;
 	ret.tail = str_trim(res.tail, delim, STR_HEAD);
 	return ret;

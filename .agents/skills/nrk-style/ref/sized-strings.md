@@ -206,7 +206,7 @@ str_to_cstr(Str s, Arena *a)
 - **Iterate tokens cleanly:**
 	```c
 	for (StrPair c = { .tail = s, .found = true }; c.found;) {
-		c = str_chop(c.tail, ',', 0);
+		c = str_chop(c.tail, ',', 0x0);
 		// process c.head
 	}
 	```

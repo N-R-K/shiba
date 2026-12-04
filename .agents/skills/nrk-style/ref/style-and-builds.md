@@ -22,7 +22,7 @@ parse_port(Str s)
 	{
 		return ret;
 	}
-	switch (str_index(S("0"), s.s[0], 0)) {
+	switch (str_index(S("0"), s.s[0], 0x0)) {
 	case 0:
 		return ret;
 	default:
