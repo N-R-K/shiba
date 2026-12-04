@@ -26,7 +26,7 @@ passquiet=$(./shiba-debug -C "$tmp/passbad.ini" --log-lvl=-fatal t 2>&1); passqu
 mkdir -p "$tmp/maildir/new" "$tmp/maildir/cur" "$tmp/maildir/tmp" "$tmp/bin";
 printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a" >> "$MBSYNC_MARKER"; done\n: > "$MBSYNC_DONE"\n' > "$tmp/bin/mbsync";
 chmod +x "$tmp/bin/mbsync";
-printf '[target:t]\nhost = 127.0.0.1\nport = 1\nuser = u\npassword_file = %s/pass\nmaildir = %s/maildir\nmbsync_config = %s/watch.ini\nlock_dir = %s/lock\ndebounce = 1s\ndebounce_max = 1s\ncooldown = 1s\nretry_backoff = 1s\nsafety_net_interval = 1h\n' "$tmp" "$tmp" "$tmp" "$tmp" > "$tmp/watch.ini";
+printf '[target:t]\nhost = 127.0.0.1\nport = 1\nuser = u\npassword_file = %s/pass\nmaildir = %s/maildir\nmbsync_config = %s/watch.ini\nlock_dir = %s/lock\ndebounce = 100ms\ndebounce_max = 100ms\ncooldown = 100ms\nretry_backoff = 100ms\nsafety_net_interval = 1h\n' "$tmp" "$tmp" "$tmp" "$tmp" > "$tmp/watch.ini";
 MBSYNC_MARKER="$tmp/marker" MBSYNC_DONE="$tmp/done" PATH="$tmp/bin:$PATH" ./shiba-debug -C "$tmp/watch.ini" --log-lvl debug t > "$tmp/term.log" 2>&1 &
 pid=$!; daemon=$pid; i=0;
 while [ $i -lt 50 ] && [ ! -f "$tmp/done" ]; do i=$((i+1)); sleep 0.1; done;

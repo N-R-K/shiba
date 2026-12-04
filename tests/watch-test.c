@@ -22,7 +22,7 @@ check(bool ok, char *what)
 	}
 }
 
-enum { NROOTS = 16, WAIT_MS = 1000, QUIET_MS = 300 };
+enum { NROOTS = 16, WAIT_MS = 1000, QUIET_MS = 100 };
 static char roots[NROOTS][PATH_MAX];
 static const char root_tmpl[] = "/tmp/shiba-watch-XXXXXX";
 static int nroots;

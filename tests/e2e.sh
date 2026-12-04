@@ -242,10 +242,10 @@ ca_file = $tmp/certs/ca.pem
 mbsync_config = $tmp/mbsyncrc
 mbsync_channel = test
 lock_dir = $tmp/lock
-debounce = 1
-debounce_max = 1
-cooldown = 1
-retry_backoff = 1
+debounce = 100ms
+debounce_max = 100ms
+cooldown = 100ms
+retry_backoff = 100ms
 safety_net_interval = 60
 mbsync_timeout = 30
 EOF
@@ -308,15 +308,16 @@ done
 : > "$tmp/mbsync.log"
 stable=0
 i=0
-while [ $i -lt 100 ]; do
+while [ $i -lt 1000 ]; do
 	before=$(wc -c < "$tmp/mbsync.log")
-	sleep 1
+	sleep 0.1
 	after=$(wc -c < "$tmp/mbsync.log")
 	if [ "$before" = "$after" ]; then stable=$((stable + 1)); else stable=0; fi
-	[ "$stable" -ge 3 ] && break
+	[ "$stable" -ge 5 ] && break
 	i=$((i + 1))
 done
-[ "$stable" -ge 3 ] || fail "mbsync did not settle before the local change"
+# five 0.1s samples outlast the 100ms debounce/cooldown timers
+[ "$stable" -ge 5 ] || fail "mbsync did not settle before the local change"
 : > "$tmp/mbsync.log"
 printf '%s local\n' "$marker" > "$tmp/maildir/INBOX/new/shiba-e2e-local.$$"
 i=0
