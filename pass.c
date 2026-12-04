@@ -206,6 +206,7 @@ pass_command(AppCtx *ctx, Out *eout, Str command, Str secure)
 	if (!pass_valid(pass, &len)) {
 		return pass_fail(eout, S("command"), pass_bad_reason(pass));
 	}
+	POISON(secure.s + len, (size_t)(secure.len - len));
 	return (PassLoad){ .ok = true, .pass = str_grab(pass, len, STR_HEAD) };
 }
 
@@ -213,7 +214,7 @@ static PassLoad
 pass_load(AppCtx *ctx, Out *eout, Target *t, Str secure)
 {
 	ASSERT(secure.len >= PASS_MAX);
-	// pass_command writes straight into the page; pass_file re-poisons its tail.
+	// Both loaders need the page writable; each re-poisons what it does not use.
 	UNPOISON(secure.s, (size_t)secure.len);
 	if (t->password_file.s != NULL) {
 		return pass_file(ctx, eout, t->password_file, secure);
