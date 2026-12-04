@@ -6,6 +6,7 @@ Non-cryptographic hash functions should default to a FNV style multiplicative ha
 static u64
 str_hash(Str s)
 {
+	ASSERT_VALID_STR(s);
 	u64 h = 55555;
 	for (Size i = 0; i < s.len; ++i) {
 		h ^= s.s[i];
