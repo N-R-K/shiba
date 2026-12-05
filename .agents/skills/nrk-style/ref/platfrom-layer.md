@@ -13,6 +13,9 @@ Design rules for the `os_*` seam:
 - Declare small explicit result structs (`OsReadResult`, `OsOpenResult`) instead of exposing `errno` or platform headers in the core.
 - Convert `Str` to NUL-terminated C strings (`str_to_cstr(path, &scratch)`) or UTF-16 inside the platform layer using a by-value `Arena scratch`.
 - Keep buffering, parsing, and formatting in the core; keep syscalls and encoding conversions in the platform layer.
+- **Prefer retrying interrupted calls and short transfers.** Retry `read`/`write` on `EINTR`; loop writes until
+  every byte is sent, and treat a short read as normal, looping until EOF or the expected count. A non-blocking
+  primitive can return a short count; keep the offset and return to the poll loop.
 
 ## CLI parsing (`OptCtx`)
 
