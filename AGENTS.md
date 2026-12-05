@@ -14,15 +14,16 @@ Style: C11/NRK conventions first; [skeeto-style](.agents/skills/skeeto-style/SKI
 ## Unity build
 
 ```
-main_posix.c -> shiba.c -> core.c, config.c, pass.c, imap.c, imapcon.c, watch.c
+main_posix.c -> watcher_inotify.h -> shiba.c -> core.c, config.c, pass.c, imap.c, imapcon.c, watch.c
 main_posix.c -> tls.c, watcher_inotify.c, dir_posix.c  (none includes local files)
 ```
 
 Production is one translation unit per platform entry point, with no local
-headers: every `.c` but `main_posix.c` is included, never compiled alone, and its
-symbols are `static`. Test and fuzz binaries are separate entry points; those
-that need the real platform include `main_posix.c` under
-`#define main shiba_test_main`.
+headers except `watcher_inotify.h`: every `.c` but `main_posix.c` is included,
+never compiled alone, and its symbols are `static`. `watcher_inotify.h` only
+announces the inotify watch-state size and is included before `shiba.c`. Test
+and fuzz binaries are separate entry points; those that need the real platform
+include `main_posix.c` under `#define main shiba_test_main`.
 
 `core.c` knows only the seam it declares (`os_*`, `conn_*`, `tls_init`) — no
 stdio, malloc or libc I/O.

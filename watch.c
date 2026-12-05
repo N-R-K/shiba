@@ -18,12 +18,13 @@ typedef struct Watch {
 	bool *dirty;
 	WatchSlot slots[MAX_WATCH];
 	u8 paths[WATCH_PATH_POOL];
+	struct OsWatchState *state;
 	Size pool, n, nmaildirs, cap;
 	bool degraded, retry, pool_rebuilt, overflow;
 } Watch;
 
 static void
-watch_init(Watch *w, Out *eout, Str root, bool *dirty)
+watch_init(Watch *w, Arena *mem, Out *eout, Str root, bool *dirty)
 {
 	w->eout = eout;
 	w->fd = -1;
@@ -32,6 +33,8 @@ watch_init(Watch *w, Out *eout, Str root, bool *dirty)
 	w->dirty = dirty;
 	w->overflow = false;
 	w->cap = MAX_WATCH;
+	w->state = arena_alloc(mem, 1, OS_WATCH_STATE_SIZE,
+	                       _Alignof(max_align_t), ARENA_ZERO);
 	for (Size i = 0; i < MAX_WATCH; ++i) {
 		w->slots[i].wd = -1;
 	}
@@ -322,7 +325,7 @@ watch_rebuild(Watch *w, Str reason)
 		os_watch_close(w->fd);
 		w->fd = -1;
 	}
-	OsWatchInit wi = os_watch_init();
+	OsWatchInit wi = os_watch_init(w->state);
 	w->fd = wi.fd;
 	if (w->fd < 0) {
 		if (!w->degraded) {
@@ -344,7 +347,7 @@ watch_start(Watch *w)
 	w->degraded = false;
 	w->retry = false;
 	w->pool_rebuilt = false;
-	OsWatchInit wi = os_watch_init();
+	OsWatchInit wi = os_watch_init(w->state);
 	w->fd = wi.fd;
 	if (w->fd < 0) {
 		if (!w->degraded) {
@@ -407,81 +410,75 @@ watch_drain(Watch *w)
 	if (w->fd < 0) {
 		return;
 	}
-	OsWatchEvent evs[1024];
 	bool rebuild = false;
 	w->overflow = false;
 	bool was_rebuilt = w->pool_rebuilt;
 	Str reason = {0};
 	for (;;) {
-		Size n = os_watch_read(w->fd, evs, ARRLEN(evs));
+		OsWatchEvent ev;
+		Size n = os_watch_read(w->fd, &ev, w->state);
 		if (n == (Size)-1) {
 			if (!w->degraded) {
 				log(w->eout, LOG_WARN, S("local watcher: cannot read events"));
 			}
 			watch_rebuild(w, S("an event read failure"));
-			break;
+			return;
 		}
 		if (n == 0) {
 			break;
 		}
-		for (Size i = 0; i < n; ++i) {
-			OsWatchEvent *ev = &evs[i];
-			if (ev->op == OS_WATCH_OVERFLOW) {
-				rebuild = true;
-				reason = S("queue overflow");
-				break;
-			}
-			Size idx = watch_slot_find(w, ev->wd);
-			if (idx == MAX_WATCH) {
-				rebuild = true;
-				reason = S("an unknown watch descriptor");
-				break;
-			}
-			WatchSlot *slot = &w->slots[idx];
-			switch (ev->op) {
-			case OS_WATCH_IGNORED:
-				if (slot->removing) {
-					slot->wd = -1;
-					slot->removing = false;
-					--w->n;
-					continue;
-				}
-				rebuild = true;
-				reason = S("an unexpected watch removal");
-				break;
-			case OS_WATCH_UNMOUNT:
-				rebuild = true;
-				reason = S("an unmount");
-				break;
-			case OS_WATCH_SELF_DELETE:
-				rebuild = true;
-				reason = S("a watched directory was deleted");
-				break;
-			case OS_WATCH_SELF_MOVE:
-				rebuild = true;
-				reason = S("a watched directory was moved");
-				break;
-			default:
-				break;
-			}
-			if (rebuild) {
-				break;
-			}
+		if (ev.op == OS_WATCH_OVERFLOW) {
+			rebuild = true;
+			reason = S("queue overflow");
+			break;
+		}
+		Size idx = watch_slot_find(w, ev.wd);
+		if (idx == MAX_WATCH) {
+			rebuild = true;
+			reason = S("an unknown watch descriptor");
+			break;
+		}
+		WatchSlot *slot = &w->slots[idx];
+		switch (ev.op) {
+		case OS_WATCH_IGNORED:
 			if (slot->removing) {
+				slot->wd = -1;
+				slot->removing = false;
+				--w->n;
 				continue;
 			}
-			if (slot->kind == WATCH_ENTRY) {
-				if (ev->op == OS_WATCH_CREATE || ev->op == OS_WATCH_MOVE_IN ||
-				    ev->op == OS_WATCH_MOVE_OUT || ev->op == OS_WATCH_DELETE) {
-					*w->dirty = true;
-				}
-			} else if (ev->dir && ev->name.len > 0 &&
-			           (ev->op == OS_WATCH_CREATE || ev->op == OS_WATCH_MOVE_IN)) {
-				watch_rescan(w, slot, ev->name);
-			}
+			rebuild = true;
+			reason = S("an unexpected watch removal");
+			break;
+		case OS_WATCH_UNMOUNT:
+			rebuild = true;
+			reason = S("an unmount");
+			break;
+		case OS_WATCH_SELF_DELETE:
+			rebuild = true;
+			reason = S("a watched directory was deleted");
+			break;
+		case OS_WATCH_SELF_MOVE:
+			rebuild = true;
+			reason = S("a watched directory was moved");
+			break;
+		default:
+			break;
 		}
 		if (rebuild) {
 			break;
+		}
+		if (slot->removing) {
+			continue;
+		}
+		if (slot->kind == WATCH_ENTRY) {
+			if (ev.op == OS_WATCH_CREATE || ev.op == OS_WATCH_MOVE_IN ||
+			    ev.op == OS_WATCH_MOVE_OUT || ev.op == OS_WATCH_DELETE) {
+				*w->dirty = true;
+			}
+		} else if (ev.dir && ev.name.len > 0 &&
+		           (ev.op == OS_WATCH_CREATE || ev.op == OS_WATCH_MOVE_IN)) {
+			watch_rescan(w, slot, ev.name);
 		}
 	}
 	if (rebuild) {
@@ -500,7 +497,7 @@ watch_tick(Watch *w)
 	w->retry = false;
 	w->degraded = false;
 	if (w->fd < 0) {
-		OsWatchInit wi = os_watch_init();
+		OsWatchInit wi = os_watch_init(w->state);
 		w->fd = wi.fd;
 		if (w->fd < 0) {
 			if (!w->degraded) {

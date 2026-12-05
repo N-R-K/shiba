@@ -28,7 +28,7 @@ FUZZ_ENV = AFL_NO_UI=1 AFL_BENCH_UNTIL_CRASH=1 AFL_SKIP_CPUFREQ=1 \
 
 .PHONY: test e2e fuzz fuzz-imap dev-clean
 
-shiba-debug: main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+shiba-debug: main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ main_posix.c $(LDLIBS) $(MBEDTLS_LIBS)
 
 tests/test: tests/test.c core.c
@@ -40,7 +40,7 @@ tests/app-test: tests/app-test.c core.c config.c pass.c imap.c imapcon.c watch.c
 tests/pass-test: tests/pass-test.c core.c config.c pass.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/pass-test.c $(LDLIBS)
 
-tests/pass-posix-test: tests/pass-posix-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/pass-posix-test: tests/pass-posix-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/pass-posix-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
 tests/config-test: tests/config-test.c core.c config.c
@@ -49,22 +49,22 @@ tests/config-test: tests/config-test.c core.c config.c
 tests/imap-test: tests/imap-test.c core.c imap.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/imap-test.c $(LDLIBS)
 
-tests/lock-test: tests/lock-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/lock-test: tests/lock-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/lock-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
-tests/loop-test: tests/loop-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/loop-test: tests/loop-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/loop-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
-tests/imapcon-test: tests/imapcon-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/imapcon-test: tests/imapcon-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/imapcon-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
-tests/tls-test: tests/tls-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/tls-test: tests/tls-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/tls-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
-tests/tls-ticket-test: tests/tls-ticket-test.c main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+tests/tls-ticket-test: tests/tls-ticket-test.c main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/tls-ticket-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
-tests/watch-test: tests/watch-test.c main_posix.c tls.c shiba.c core.c config.c pass.c imap.c imapcon.c watch.c watcher_inotify.c dir_posix.c
+tests/watch-test: tests/watch-test.c main_posix.c watcher_inotify.h tls.c shiba.c core.c config.c pass.c imap.c imapcon.c watch.c watcher_inotify.c dir_posix.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG) $(LDFLAGS) -o $@ tests/watch-test.c $(LDLIBS) $(MBEDTLS_LIBS)
 
 tests/watch-fake-test: tests/watch-fake-test.c core.c watch.c dir_posix.c

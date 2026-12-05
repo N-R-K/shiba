@@ -763,7 +763,7 @@ daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds c
 	// the startup line: the only thing a supervisor or the end-to-end test sees
 	log(eout, LOG_INFO, S("watching channel `"), t->mbsync_channel, S("`"));
 	d.watch = watch;
-	watch_init(watch, eout, t->maildir, &d.dirty);
+	watch_init(watch, &ctx->mem, eout, t->maildir, &d.dirty);
 	timer_arm(&d.timers[TIMER_SAFETY], os_now_ms(), d.safety_ms);
 	timer_arm(&d.timers[TIMER_SAFETY_NET], os_now_ms(), d.safety_net_ms);
 	watch_start(watch);

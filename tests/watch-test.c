@@ -122,7 +122,12 @@ watch_open(Str root, bool *dirty)
 	ASSERT(nopened < NROOTS);
 	Watch *w = malloc(sizeof *w);
 	ASSERT(w != NULL);
-	watch_init(w, &memout, root, dirty);
+	static u8 wmem[1 << 20];
+	static Arena warena;
+	if (!warena.beg) {
+		warena = arena_create(wmem, (Size)sizeof wmem);
+	}
+	watch_init(w, &warena, &memout, root, dirty);
 	watch_start(w);
 	opened[nopened++] = w;
 	return w;
@@ -434,10 +439,10 @@ test_budget_and_slots(void)
 	u8 *mem = malloc(1 << 16);
 	ASSERT(mem != NULL);
 	Arena a = arena_create(mem, 1 << 16);
-	u8 *frozen = a.beg;
 	Watch *w = malloc(sizeof *w);
 	ASSERT(w != NULL);
-	watch_init(w, &memout, root, &dirty);
+	watch_init(w, &a, &memout, root, &dirty);
+	u8 *frozen = a.beg;
 	w->cap = 2;
 	watch_start(w);
 	check(w->degraded && w->n <= 4, "a lowered watch budget degrades without failing");

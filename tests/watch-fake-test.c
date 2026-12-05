@@ -2,10 +2,10 @@
 // Fake-seam unit tests for the cases a real inotify queue cannot force. Only
 // core.c and watch.c are included, plus the real POSIX directory seam: the
 // watcher's platform API is scripted.
+#define OS_WATCH_STATE_SIZE 8
 #include "../core.c"
 #include "../watch.c"
 #include "../dir_posix.c"
-
 #include <stdio.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -31,6 +31,8 @@ check(bool ok, char *what)
 
 static u8 outbuf[1 << 12];
 static Out memout;
+static u8 wmem[1 << 20];
+static Arena warena;
 
 static Str
 os_log_stamp(u8 *buf, Size n)
@@ -186,10 +188,10 @@ fake_reset(void)
 	next_wd = 1;
 	read_fail = false;
 }
-
 static OsWatchInit
-os_watch_init(void)
+os_watch_init(struct OsWatchState *state)
 {
+	(void)state;
 	++ninit;
 	return (OsWatchInit){ .fd = fake_fd };
 }
@@ -213,10 +215,10 @@ os_watch_rm(int fd, int wd)
 
 // One event per call: a three-event script is split across three reads.
 static Size
-os_watch_read(int fd, OsWatchEvent *ev, Size max)
+os_watch_read(int fd, OsWatchEvent *ev, struct OsWatchState *state)
 {
 	(void)fd;
-	ASSERT(max > 0);
+	(void)state;
 	++reads;
 	if (read_fail) {
 		return (Size)-1;
@@ -309,7 +311,7 @@ setup(void)
 	makedir(b, base, "ccc-cccccccccccccccccccccccccccccccccccccccc");
 	w = malloc(sizeof *w);
 	ASSERT(w != NULL);
-	watch_init(w, &memout, base, &dirty);
+	watch_init(w, &warena, &memout, base, &dirty);
 }
 
 static void
@@ -430,9 +432,8 @@ test_pool_exact_fit(void)
 {
 	Watch *p = malloc(sizeof *p);
 	ASSERT(p != NULL);
-	watch_init(p, &memout, S(""), &dirty);
+	watch_init(p, &warena, &memout, S(""), &dirty);
 	WatchPath got = {0};
-
 	p->pool = WATCH_PATH_POOL - 7; // 6 bytes plus the terminator
 	got = watch_path(p, S(""), S("abcdef"));
 	check(got.ok, "an exact fit succeeds");
@@ -556,7 +557,7 @@ main(void)
 {
 	memout = out_mem_create(outbuf, sizeof outbuf);
 	memout.lvl = 0;
-
+	warena = arena_create(wmem, (Size)sizeof wmem);
 	test_overflow();
 	teardown();
 	test_unknown_wd();

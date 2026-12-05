@@ -1,5 +1,6 @@
 // CLI tests: call shiba_run with a test platform layer
 #define _GNU_SOURCE // watch.c needs POSIX.1-2008 declarations under -std=c11
+#define OS_WATCH_STATE_SIZE 8
 #include "../shiba.c"
 
 #include <signal.h> // SIGTERM and friends mean the real numbers here
@@ -477,8 +478,9 @@ os_kill(OsPid pid, OsSignal sig)
 
 // No app case opens a watcher: the local watch is inert behind its seam.
 static OsWatchInit
-os_watch_init(void)
+os_watch_init(struct OsWatchState *state)
 {
+	(void)state;
 	return (OsWatchInit){ .fd = -1, .err = S("watcher unavailable") };
 }
 
@@ -499,11 +501,11 @@ os_watch_rm(int fd, int wd)
 }
 
 static Size
-os_watch_read(int fd, OsWatchEvent *ev, Size max)
+os_watch_read(int fd, OsWatchEvent *ev, struct OsWatchState *state)
 {
 	(void)fd;
 	(void)ev;
-	(void)max;
+	(void)state;
 	if (norder < SIZEOF(order)) {
 		order[norder++] = 2;
 	}

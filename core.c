@@ -191,9 +191,11 @@ static OsWait os_wait(OsPid pid);
 // Signal the child's process group; harmless when it is already gone.
 static void os_kill(OsPid pid, OsSignal sig);
 // A local directory watch. `path.s[path.len]` is 0; `follow` is only for the
-// configured root, whose symlink is intentionally followed once. `os_watch_read`
-// returns translated events, 0 when the drain is exhausted and -1 on a hard
-// read error. An event's `name` is a counted slice into the backend's buffer,
+// configured root, whose symlink is intentionally followed once. The caller
+// supplies `state`, `OS_WATCH_STATE_SIZE` bytes aligned to `max_align_t`,
+// allocated from the arena; the platform treats it as opaque and casts it
+// internally. `os_watch_read` yields one event (1), 0 when drained and -1 on a
+// hard read error. An event's `name` is a counted slice into the state buffer,
 // NUL terminated at `name.s[name.len]`, valid until the next read. A failed
 // init or add carries its reason in `err`, for warnings.
 typedef enum {
@@ -204,10 +206,11 @@ typedef enum {
 typedef struct { int wd; OsWatchOp op; bool dir; Str name; } OsWatchEvent;
 typedef struct { int fd; Str err; } OsWatchInit;
 typedef struct { int wd; Str err; } OsWatchAdd;
-static OsWatchInit os_watch_init(void);
+struct OsWatchState;
+static OsWatchInit os_watch_init(struct OsWatchState *state);
 static OsWatchAdd os_watch_add(int fd, Str path, bool follow);
 static void os_watch_rm(int fd, int wd);
-static Size os_watch_read(int fd, OsWatchEvent *ev, Size max);
+static Size os_watch_read(int fd, OsWatchEvent *ev, struct OsWatchState *state);
 static void os_watch_close(int fd);
 // A directory handle. `state` is NULL for OS_DIR_PATH, a closed handle and an
 // open failure; `path` is true only for the OS_DIR_PATH sentinel; `err` is the

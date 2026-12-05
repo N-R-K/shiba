@@ -2,6 +2,7 @@
 
 #define _GNU_SOURCE // pipe2, and the POSIX declarations strict C11 hides
 
+#include "watcher_inotify.h"
 #include "shiba.c"
 
 #include <errno.h>

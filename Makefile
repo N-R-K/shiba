@@ -8,7 +8,7 @@ DESTDIR ?=
 
 all: shiba
 
-shiba: main_posix.c tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
+shiba: main_posix.c watcher_inotify.h tls.c watcher_inotify.c dir_posix.c core.c config.c pass.c imap.c imapcon.c watch.c shiba.c
 	$(CC) $(CPPFLAGS) $(MBEDTLS_CPPFLAGS) $(CFLAGS) $(WARNINGS) $(LDFLAGS) -o $@ main_posix.c $(LDLIBS) $(MBEDTLS_LIBS)
 
 install: shiba
