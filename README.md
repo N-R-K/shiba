@@ -29,9 +29,9 @@ $ shiba primary
 Ideally, `shiba` should be invoked via a service manager so that it's properly
 supervised.
 
-The config file defaults to
-`${XDG_CONFIG_HOME:-${HOME}/.config}/shiba/shiba.conf` and may be overridden via
-cli `-C` flag.
+The config file defaults to `$XDG_CONFIG_HOME/shiba/shiba.conf` when
+`XDG_CONFIG_HOME` is an absolute path, and `$HOME/.config/shiba/shiba.conf`
+otherwise; it may be overridden via cli `-C` flag.
 
 See [shiba(1)](etc/shiba.1) and [shiba.conf(5)](etc/shiba.conf.5) for more
 detailed information.

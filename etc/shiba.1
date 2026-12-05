@@ -1,4 +1,4 @@
-.TH SHIBA 1 "December 2026" "SHIBA v0.2.1"
+.TH SHIBA 1 "December 2026" "SHIBA v0.3.0"
 .SH NAME
 shiba - watch IMAP mailboxes and run mbsync when they change
 .SH SYNOPSIS
@@ -48,7 +48,7 @@ empty or unset falls back to
 .BR $HOME/.config/shiba/shiba.conf .
 .TP
 .BI "-L, --lock-dir " DIR
-Lock directory.
+Lock directory, which must be absolute.
 Overrides the config's
 .B lock_dir
 and defaults to
