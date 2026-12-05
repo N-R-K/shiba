@@ -28,6 +28,11 @@ typedef enum {
 	ASSERT((X).len >= 0 && ((X).s != NULL || (X).len == 0))
 ```
 
+A `Str` with `s == NULL` is absent; an empty-but-present string has
+`s != NULL` and `len == 0`. Test presence with `s.s != NULL` rather than
+`len == 0` unless absence is irrelevant or already excluded. `{0}` remains
+the canonical absent value.
+
 Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Typical helpers:
 
 ```c

@@ -36,12 +36,13 @@ Load only what the task touches:
 
 ## Memory, sizes, and strings
 
-- **Signed sizes.** Use `Size` (`ptrdiff_t`) for lengths, counts, capacities, and indices. Reserve unsigned types (`u32`, `u64`, `uintptr_t`) for hashing, bitmasks, alignment math, and external ABIs.
+- **Signed sizes.** Use `Size` (`ptrdiff_t`) for lengths, counts, capacities, and indices. Reserve unsigned types (`u32`, `u64`, `uintptr_t`) for hashing, bitmasks, alignment math, and external ABIs. Use `MAXOF(T)` for a type's maximum value in generic bounds and parsing code.
+- **No large stack allocations.** Never use `alloca`, VLAs, or stack arrays larger than about 1 KiB. Use an `Arena scratch` for temporaries and arena-backed structs for buffers.
 - **Arenas.** Obtain memory blocks once at startup and bump-allocate with `arena_item`, `arena_array`, and `arena_array_zero`. Design structs so `{0}` is a valid empty state.
   - Pass `Arena *a` when allocations must outlive the call.
   - Pass `Arena scratch` by value for temporary work discarded on return; inside loops, take a fresh copy per iteration (`Arena tmp = scratch;`).
   - Handle OOM non-locally (`os_exit` / `abort`) or via explicit per-record capacity checks; callers check allocations only at those boundaries.
-- **Sized strings.** Represent text as `Str { u8 *s; Size len; }` with `S("...")` and `SC("...")` literals. Convert NUL-terminated C strings (`str_from_cstr` / `str_to_cstr`) only at OS/library boundaries.
+- **Sized strings.** Represent text as `Str { u8 *s; Size len; }` with `S("...")` and `SC("...")` literals. `s == NULL` means absent; `s != NULL && len == 0` means present but empty/0-length string. Convert NUL-terminated C strings (`str_from_cstr` / `str_to_cstr`) only at OS/library boundaries.
 - **Value returns.** Return multi-value splits and parse results in small structs (`StrPair { head, tail, found }`, `{ val, ok }`) rather than pointer out-parameters; reserve pointer parameters for mutable state or arrays.
 - **Flags over `bool` arguments.** Prefer typed bitmask flags with named constants (`f(STR_NOCASE | STR_HEAD)`, `arena_alloc(..., ARENA_ZERO)`) over boolean arguments (`f(true)`). Call sites become self-documenting, and multiple independent tunings compose through one parameter—making functions deeper without signature churn. Pass no flags as `0x0`.
 - **Make the empty case work naturally.** Structure data so the normal path handles empty/disabled states without repeated `if (x != NULL)` guards—e.g. initialize optional pointers to a static zeroed/dummy struct whose fields are safe no-ops (`0`), pass a silent `Out` sink instead of `NULL`, or represent empty slices with `len = 0` so loops execute zero times.

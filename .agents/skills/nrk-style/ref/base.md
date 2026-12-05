@@ -20,6 +20,7 @@ typedef ptrdiff_t  Size;
 
 #define SIZEOF(...)  ((Size)sizeof(__VA_ARGS__))
 #define ARRLEN(...)  (SIZEOF(__VA_ARGS__) / SIZEOF(0[__VA_ARGS__]))
+#define MAXOF(T)     ((T)-1 < 1 ? ((((T)1 << (SIZEOF(T) * 8 - 2)) - 1) * 2 + 1) : (T)-1)
 #define MIN(A, B)    ((A) < (B) ? (A) : (B))
 #define MAX(A, B)    ((A) > (B) ? (A) : (B))
 #define S(X)         ((Str){ (u8 *)(X), SIZEOF(X) - 1 })
@@ -34,6 +35,7 @@ typedef ptrdiff_t  Size;
 ```
 
 - Design structs so `{0}` is a valid empty state (`Str` with `s = NULL, len = 0`, null trie root, zeroed `len`/`cap` vector).
+- Use `MAXOF(T)` for a type's maximum value in generic bounds and parsing code; keep named `<limits.h>` constants where a specific semantic limit is clearer.
 - `ASSERT` is for internal invariants only, never for runtime or input validation.
 
 ## Signed sizes and overflow checks
