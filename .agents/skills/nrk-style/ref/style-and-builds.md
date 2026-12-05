@@ -49,7 +49,7 @@ parse_port(Str s)
 - **Bitmask flags over `bool` parameters.** A call like `str_match(a, b, true)` hides its meaning at the call site and forces signature changes when a second option appears. Take a typed flags enum with power-of-two bits so callers read cleanly and multiple tunings compose into a deeper function:
 
 ```c
-typedef enum StrFlags {
+typedef enum {
 	STR_NOCASE = 1 << 0,
 	STR_HEAD   = 1 << 2,
 } StrFlags;

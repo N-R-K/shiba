@@ -36,7 +36,7 @@ typedef int64_t     i64;
 typedef ptrdiff_t   Size;
 typedef struct { u8 *s; Size len; } Str;
 typedef struct { Str head, tail; bool found; } StrPair;
-typedef enum StrFlags {
+typedef enum {
 	STR_NOCASE  = 1 << 0,
 	STR_REVERSE = 1 << 1,
 	STR_HEAD    = 1 << 2,  STR_START = STR_HEAD, STR_PREFIX = STR_HEAD,
@@ -568,9 +568,9 @@ str_index(Str s, u8 ch, StrFlags flags)
 	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
 	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
 	ASSERT_VALID_STR(s);
-	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
-		if (s.s[i - 1] == ch) {
-			return i - 1;
+	if (flags & STR_REVERSE) for (Size i = s.len - 1; i >= 0; --i) {
+		if (s.s[i] == ch) {
+			return i;
 		}
 	} else for (Size i = 0; i < s.len; ++i) {
 		if (s.s[i] == ch) {
@@ -591,9 +591,9 @@ str_index_set(Str s, Str needles, StrFlags flags)
 	for (Size i = 0; i < needles.len; ++i) {
 		map[needles.s[i]] = 1;
 	}
-	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
-		if (map[s.s[i - 1]]) {
-			return i - 1;
+	if (flags & STR_REVERSE) for (Size i = s.len - 1; i >= 0; --i) {
+		if (map[s.s[i]]) {
+			return i;
 		}
 	} else for (Size i = 0; i < s.len; ++i) {
 		if (map[s.s[i]]) {

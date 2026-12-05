@@ -25,9 +25,9 @@ str_index_set(Str s, Str needles, StrFlags flags)
 	for (Size i = 0; i < needles.len; ++i) {
 		map[needles.s[i]] = 1;
 	}
-	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
-		if (map[s.s[i - 1]]) {
-			return i - 1;
+	if (flags & STR_REVERSE) for (Size i = s.len - 1; i >= 0; --i) {
+		if (map[s.s[i]]) {
+			return i;
 		}
 	} else for (Size i = 0; i < s.len; ++i) {
 		if (map[s.s[i]]) {

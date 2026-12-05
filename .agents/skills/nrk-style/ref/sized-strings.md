@@ -12,7 +12,7 @@ typedef struct {
 	bool found;
 } StrPair;
 
-typedef enum StrFlags {
+typedef enum {
 	STR_NOCASE  = 1 << 0,
 	STR_REVERSE = 1 << 1,
 	STR_HEAD    = 1 << 2,  STR_START = STR_HEAD, STR_PREFIX = STR_HEAD,
@@ -28,7 +28,7 @@ typedef enum StrFlags {
 	ASSERT((X).len >= 0 && ((X).s != NULL || (X).len == 0))
 ```
 
-Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Additional string utilities: [str_utils.c](str_utils.c). Typical helpers:
+Always manipulate `Str` through `str_*` helpers rather than open-coding `s.s[i]` or pointer arithmetic at call sites; write a missing `str_*` helper instead of inline indexing. A byte read inside a plain indexed loop (`for (Size i = 0; i < s.len; ++i) { u8 ch = s.s[i]; ... }`) is fine. Typical helpers:
 
 ```c
 static Str
@@ -144,9 +144,9 @@ str_index(Str s, u8 ch, StrFlags flags)
 	ASSERT_STR_FLAGS(flags, STR_REVERSE | STR_ENDEX);
 	ASSERT((flags & (STR_REVERSE | STR_ENDEX)) != (STR_REVERSE | STR_ENDEX));
 	ASSERT_VALID_STR(s);
-	if (flags & STR_REVERSE) for (Size i = s.len; i > 0; --i) {
-		if (s.s[i - 1] == ch) {
-			return i - 1;
+	if (flags & STR_REVERSE) for (Size i = s.len - 1; i >= 0; --i) {
+		if (s.s[i] == ch) {
+			return i;
 		}
 	} else for (Size i = 0; i < s.len; ++i) {
 		if (s.s[i] == ch) {
@@ -204,11 +204,14 @@ str_to_cstr(Str s, Arena *a)
 }
 ```
 
+Additional string utilities: [str_utils.c](str_utils.c). Read it before implementing a new `str_*` helper.
+
 - **Pitfall — `memcpy`/`memcmp` with NULL:** passing `(NULL, 0)` to `memcpy`/`memcmp` is UB in C before C2y. Either loop over `i < len` or guard with `if (len > 0)`.
-- **Iterate tokens cleanly:**
+- **Iterate tokens cleanly:** `str_tokenize()` treats `delim` as a set and skips leading delimiters. Use `str_chop()` instead when empty fields or the exact delimiter matter.
 	```c
-	for (StrPair c = { .tail = s, .found = true }; c.found;) {
-		c = str_chop(c.tail, ',', 0x0);
-		// process c.head
+	while (s.len > 0) {
+		StrPair tok = str_tokenize(s, S(","));
+		// process tok.head
+		s = tok.tail;
 	}
 	```
