@@ -467,6 +467,12 @@ tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 }
 
 static void
+tls_free(ConnTls *slot)
+{
+	(void)slot;
+}
+
+static void
 os_kill(OsPid pid, OsSignal sig)
 {
 	if (pid == PASS_PID) {

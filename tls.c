@@ -43,13 +43,13 @@ typedef struct {
 	mbedtls_ssl_config conf;
 	mbedtls_x509_crt ca;
 } TlsState;
-static TlsState tls_state;
 
 // Per-connection TLS state. While the connection is being established both
 // paths share `hwant`, the direction the handshake waits on; once it is up,
 // `rwant` and `wwant` belong to the read and write paths separately so one
 // succeeding operation cannot clear the other's direction.
 struct ConnTls {
+	TlsState *state;
 	int fd;
 	const struct addrinfo *cur;
 	struct addrinfo *addrs;
@@ -116,48 +116,48 @@ conn_err_end(ConnTls *t, Out *o)
 }
 
 static void
-tls_errv(Str *sv, Size n)
+tls_errv(TlsState *s, Str *sv, Size n)
 {
-	Out o = out_mem_create(tls_state.errbuf, sizeof tls_state.errbuf);
+	Out o = out_mem_create(s->errbuf, sizeof s->errbuf);
 	for (Size i = 0; i < n; ++i) {
 		out_str(&o, sv[i]);
 	}
-	tls_state.err = out_mem_finalize(&o);
+	s->err = out_mem_finalize(&o);
 }
-#define tls_err(...) tls_errv((Str []){ __VA_ARGS__ }, ARRLEN((Str []){ __VA_ARGS__ }))
+#define tls_err(s, ...) tls_errv((s), (Str []){ __VA_ARGS__ }, ARRLEN((Str []){ __VA_ARGS__ }))
 
 static void
-tls_rc(Str head, int rc)
+tls_rc(TlsState *s, Str head, int rc)
 {
-	Out o = out_mem_create(tls_state.errbuf, sizeof tls_state.errbuf);
+	Out o = out_mem_create(s->errbuf, sizeof s->errbuf);
 	out_str(&o, head);
 	out_rc(&o, rc);
-	tls_state.err = out_mem_finalize(&o);
+	s->err = out_mem_finalize(&o);
 }
 
 // Reset the chain on every attempt: a failed parse may have left part of it.
 static bool
-tls_ca_load(Str path, const char *cpath)
+tls_ca_load(TlsState *s, Str path, const char *cpath)
 {
-	mbedtls_x509_crt_free(&tls_state.ca);
-	mbedtls_x509_crt_init(&tls_state.ca);
-	int r = mbedtls_x509_crt_parse_file(&tls_state.ca, cpath);
-	if (r == 0 || (r > 0 && tls_state.ca.raw.len > 0)) {
+	mbedtls_x509_crt_free(&s->ca);
+	mbedtls_x509_crt_init(&s->ca);
+	int r = mbedtls_x509_crt_parse_file(&s->ca, cpath);
+	if (r == 0 || (r > 0 && s->ca.raw.len > 0)) {
 		return true;
 	}
-	Out o = out_mem_create(tls_state.errbuf, sizeof tls_state.errbuf);
+	Out o = out_mem_create(s->errbuf, sizeof s->errbuf);
 	out_strv(&o, S("cannot load CA `"), path, S("`"));
 	if (r < 0) {
 		out_rc(&o, r);
 	} else {
 		out_str(&o, S(": no certificate parsed"));
 	}
-	tls_state.err = out_mem_finalize(&o);
+	s->err = out_mem_finalize(&o);
 	return false;
 }
 
 static bool
-tls_ca_system(void)
+tls_ca_system(TlsState *s)
 {
 	// The OS package manager owns these, symlinks and root ownership are the
 	// convention (Debian ships the bundle as a symlink), and OpenSSL and Go
@@ -170,7 +170,7 @@ tls_ca_system(void)
 		"/etc/pki/tls/certs/ca-bundle.crt",
 	};
 	for (Size i = 0; i < ARRLEN(PATHS); ++i) {
-		if (tls_ca_load(str_from_cstr((char *)PATHS[i]), PATHS[i])) {
+		if (tls_ca_load(s, str_from_cstr((char *)PATHS[i]), PATHS[i])) {
 			return true;
 		}
 	}
@@ -178,51 +178,75 @@ tls_ca_system(void)
 }
 
 static bool
-tls_setup(Str ca_file, Arena scratch)
+tls_setup(TlsState *s, Str ca_file, Arena scratch)
 {
-	if (tls_state.inited) {
-		return tls_state.ok;
+	if (s->inited) {
+		return s->ok;
 	}
-	tls_state.inited = true;
-	mbedtls_ssl_config_init(&tls_state.conf);
-	mbedtls_x509_crt_init(&tls_state.ca);
+	s->inited = true;
+	mbedtls_ssl_config_init(&s->conf);
+	mbedtls_x509_crt_init(&s->ca);
 	if (psa_crypto_init() != PSA_SUCCESS) {
-		tls_err(S("cannot initialize the TLS crypto library"));
+		tls_err(s, S("cannot initialize the TLS crypto library"));
 		return false;
 	}
-	// This process-lifetime state is deliberately left for the OS to reclaim.
-	int r = mbedtls_ssl_config_defaults(&tls_state.conf, MBEDTLS_SSL_IS_CLIENT,
+	int r = mbedtls_ssl_config_defaults(&s->conf, MBEDTLS_SSL_IS_CLIENT,
 		MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
 	if (r != 0) {
-		tls_rc(S("cannot set the TLS defaults"), r);
+		tls_rc(s, S("cannot set the TLS defaults"), r);
 		return false;
 	}
 	bool ca_ok;
 	if (ca_file.len == 0) {
-		ca_ok = tls_ca_system();
+		ca_ok = tls_ca_system(s);
 	} else {
-		ca_ok = tls_ca_load(ca_file, str_to_cstr(ca_file, &scratch));
+		ca_ok = tls_ca_load(s, ca_file, str_to_cstr(ca_file, &scratch));
 	}
 	if (!ca_ok) {
 		return false;
 	}
-	mbedtls_ssl_conf_authmode(&tls_state.conf, MBEDTLS_SSL_VERIFY_REQUIRED);
-	mbedtls_ssl_conf_ca_chain(&tls_state.conf, &tls_state.ca, NULL);
-	tls_state.ok = true;
+	mbedtls_ssl_conf_authmode(&s->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+	mbedtls_ssl_conf_ca_chain(&s->conf, &s->ca, NULL);
+	s->ok = true;
 	return true;
+}
+
+// Release the CA chain, DNS cache and client configuration on shutdown. Every
+// slot carved by one tls_init shares this state, so any of them names it.
+static void
+tls_free(ConnTls *slot)
+{
+	TlsState *s = slot ? slot->state : NULL;
+	if (!s) {
+		return;
+	}
+	if (s->dns_addrs) {
+		freeaddrinfo(s->dns_addrs);
+		s->dns_addrs = NULL;
+	}
+	mbedtls_ssl_config_free(&s->conf);
+	mbedtls_x509_crt_free(&s->ca);
+	s->inited = false;
+	s->ok = false;
+	s->dns_cached = false;
 }
 
 static TlsSlots
 tls_init(Out *eout, Str ca_file, Arena *mem, Size n)
 {
 	TlsSlots r = {0};
+	TlsState *state = arena_item(mem, TlsState);
 	r.slots = arena_array(mem, ConnTls *, n);
 	for (Size i = 0; i < n; ++i) {
 		r.slots[i] = arena_item(mem, ConnTls);
+		r.slots[i]->state = state;
 	}
 	Arena scratch = *mem;                 // after persistent allocations
-	if (!tls_setup(ca_file, scratch)) {
-		log(eout, LOG_FATAL, S("TLS unavailable: "), tls_state.err);
+	if (!tls_setup(state, ca_file, scratch)) {
+		log(eout, LOG_FATAL, S("TLS unavailable: "), state->err);
+		if (n > 0) {
+			tls_free(r.slots[0]);
+		}
 		return r;
 	}
 	r.ok = true;
@@ -320,7 +344,7 @@ tls_connect_next(ConnTls *t)
 		t->connect_errno = errno;
 		os_close(fd);
 	}
-	tls_state.dns_cached = false;
+	t->state->dns_cached = false;
 	return false;
 }
 
@@ -346,10 +370,9 @@ conn_connect_err(ConnTls *t)
 }
 
 static void
-tls_resolve(Str host, u16 port, Arena scratch)
+tls_resolve(TlsState *s, Str host, u16 port, Arena scratch)
 {
 	ASSERT(host.len > 0 && host.s != NULL && host.len <= TLS_HOST_MAX);
-	TlsState *s = &tls_state;
 	if (s->dns_cached && s->dns_port == port && s->dns_hostlen == host.len
 	    && memcmp(s->dns_host, host.s, (size_t)host.len) == 0) {
 		return;
@@ -652,8 +675,11 @@ conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 	*c = (Conn){ .fd = -1, .kind = CONN_TLS };
 	ConnTls *t = slot;
 	ASSERT(t != NULL);
+	TlsState *s = t->state;
+	ASSERT(s != NULL);
 	UNPOISON(t->addrbuf, SIZEOF(t->addrbuf));
 	*t = (ConnTls){0};
+	t->state = s;
 	c->impl = t;
 	t->fd = -1;
 	if (host.len <= 0 || str_index(host, '\0', 0x0) >= 0
@@ -666,21 +692,21 @@ conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 	t->hostlen = host.len;
 	memcpy(t->hostbuf, host.s, (size_t)host.len);
 	t->port = port;
-	if (!tls_state.ok) {
+	if (!s->ok) {
 		Out o = conn_err_begin(t);
-		out_strv(&o, S("TLS unavailable: "), tls_state.err);
+		out_strv(&o, S("TLS unavailable: "), s->err);
 		conn_err_end(t, &o);
 		return false;
 	}
-	tls_resolve(host, port, scratch);
-	if (!tls_state.dns_ok) {
+	tls_resolve(s, host, port, scratch);
+	if (!s->dns_ok) {
 		Out o = conn_err_begin(t);
-		out_strv(&o, S("cannot resolve `"), host, S("`: "), tls_state.dns_err);
+		out_strv(&o, S("cannot resolve `"), host, S("`: "), s->dns_err);
 		conn_err_end(t, &o);
 		return false;
 	}
 	Arena addrs = arena_create(t->addrbuf, (Size)sizeof t->addrbuf);
-	t->addrs = tls_addrs_copy(&addrs, tls_state.dns_addrs);
+	t->addrs = tls_addrs_copy(&addrs, s->dns_addrs);
 	if (!t->addrs) {
 		Out o = conn_err_begin(t);
 		out_str(&o, S("cannot copy resolved addresses"));
@@ -697,7 +723,7 @@ conn_connect(Conn *c, Str host, u16 port, Arena scratch, ConnTls *slot)
 	char *chost = str_to_cstr(host, &scratch);
 	mbedtls_ssl_init(&t->ssl);
 	t->ssl_inited = true;
-	int r = mbedtls_ssl_setup(&t->ssl, &tls_state.conf);
+	int r = mbedtls_ssl_setup(&t->ssl, &s->conf);
 	if (r != 0) {
 		Out o = conn_err_begin(t);
 		out_str(&o, S("TLS setup failed"));

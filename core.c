@@ -161,6 +161,8 @@ static bool conn_connect(Conn *, Str host, u16 port, Arena scratch,
 // Initialize TLS once for the process and carve `n` connection slots from
 // `mem`; logs its own fatal line on failure.
 static TlsSlots tls_init(Out *eout, Str ca_file, Arena *mem, Size n);
+// Release the TLS state shared by a slot carved from `tls_init`.
+static void tls_free(ConnTls *slot);
 // Create the signal self-pipe, install the SIGINT/SIGTERM/SIGHUP/SIGCHLD
 // handlers and return the read end, or -1 when either fails. A byte is the
 // signal number, except SIGCHLD which writes 0 (signal bytes are 1..255).

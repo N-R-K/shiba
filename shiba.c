@@ -751,6 +751,7 @@ daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds c
 	int sigfd = os_signal_init();
 	if (sigfd < 0) {
 		log(eout, LOG_FATAL, S("cannot create the signal pipe"));
+		tls_free(tls.slots[0]);
 		return 1;
 	}
 	Daemon d = { .eout = eout, .sigfd = sigfd, .tls = tls.slots,
@@ -779,6 +780,7 @@ daemon_run(AppCtx *ctx, Out *eout, Str password, Target *t, Watch *watch, Cmds c
 	int status = daemon_loop(&d, ctx->mem);
 	watch_close(watch);
 	os_close(d.sigfd);
+	tls_free(tls.slots[0]);
 	return status;
 }
 

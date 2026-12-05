@@ -69,23 +69,25 @@ dns_cache_check(void)
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
 	ConnTls slot = {0};
-	mbedtls_ssl_config_init(&tls_state.conf);
+	TlsState state = {0};
+	slot.state = &state;
+	mbedtls_ssl_config_init(&state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
-		ok = mbedtls_ssl_config_defaults(&tls_state.conf, MBEDTLS_SSL_IS_CLIENT,
+		ok = mbedtls_ssl_config_defaults(&state.conf, MBEDTLS_SSL_IS_CLIENT,
 			MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) == 0;
 	}
 	if (ok) {
 		Str host = S("127.0.0.1");
-		tls_state.ok = true;
-		tls_resolve(host, ntohs(sa.sin_port), scratch);
-		ok = tls_state.dns_ok;
+		state.ok = true;
+		tls_resolve(&state, host, ntohs(sa.sin_port), scratch);
+		ok = state.dns_ok;
 		if (ok) {
 			Conn c;
 			ok = conn_connect(&c, host, ntohs(sa.sin_port), scratch, &slot);
 			if (ok) {
 				u8 buf[1];
-				for (int i = 0; i < 50 && tls_state.dns_cached; ++i) {
+				for (int i = 0; i < 50 && state.dns_cached; ++i) {
 					OsIo r = conn_read(&c, buf, 1);
 					if (r.err == OS_IO_ERR) {
 						break;
@@ -97,18 +99,18 @@ dns_cache_check(void)
 					OsPoll p = { .fd = c.fd, .ev = conn_want(&c, false) };
 					os_poll(&p, 1, 10);
 				}
-				ok = ok && !tls_state.dns_cached;
+				ok = ok && !state.dns_cached;
 			}
 			conn_close(&c);
 		}
-		tls_state.ok = false;
+		state.ok = false;
 	}
-	if (tls_state.dns_addrs) {
-		freeaddrinfo(tls_state.dns_addrs);
-		tls_state.dns_addrs = NULL;
+	if (state.dns_addrs) {
+		freeaddrinfo(state.dns_addrs);
+		state.dns_addrs = NULL;
 	}
-	tls_state.dns_cached = false;
-	mbedtls_ssl_config_free(&tls_state.conf);
+	state.dns_cached = false;
+	mbedtls_ssl_config_free(&state.conf);
 	os_close(fd);
 	if (!ok) {
 		fprintf(stderr, "FAIL dns cache invalidation\n");
@@ -135,18 +137,20 @@ dns_stale_check(void)
 	u8 scratchbuf[1 << 12];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
 	ConnTls ta = {0}, tb = {0};
-	mbedtls_ssl_config_init(&tls_state.conf);
+	TlsState state = {0};
+	ta.state = tb.state = &state;
+	mbedtls_ssl_config_init(&state.conf);
 	ok = psa_crypto_init() == PSA_SUCCESS;
 	if (ok) {
-		ok = mbedtls_ssl_config_defaults(&tls_state.conf, MBEDTLS_SSL_IS_CLIENT,
+		ok = mbedtls_ssl_config_defaults(&state.conf, MBEDTLS_SSL_IS_CLIENT,
 			MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) == 0;
 	}
 	if (ok) {
 		Str host = S("127.0.0.1");
 		u16 port = ntohs(sa.sin_port);
-		tls_state.ok = true;
-		tls_resolve(host, port, scratch);
-		ok = tls_state.dns_ok;
+		state.ok = true;
+		tls_resolve(&state, host, port, scratch);
+		ok = state.dns_ok;
 		if (ok) {
 			Conn a = { .fd = -1 }, b = { .fd = -1 };
 			ok = conn_connect(&a, host, port, scratch, &ta);
@@ -154,9 +158,9 @@ dns_stale_check(void)
 				ok = conn_connect(&b, host, port, scratch, &tb);
 			}
 			if (ok) {
-				freeaddrinfo(tls_state.dns_addrs);
-				tls_state.dns_addrs = NULL;
-				tls_state.dns_cached = false;
+				freeaddrinfo(state.dns_addrs);
+				state.dns_addrs = NULL;
+				state.dns_cached = false;
 				u8 buf[1];
 				for (int i = 0; i < 50 && ok; ++i) {
 					OsIo r = conn_read(&a, buf, 1);
@@ -176,14 +180,14 @@ dns_stale_check(void)
 			conn_close(&b);
 			conn_close(&a);
 		}
-		tls_state.ok = false;
+		state.ok = false;
 	}
-	if (tls_state.dns_addrs) {
-		freeaddrinfo(tls_state.dns_addrs);
-		tls_state.dns_addrs = NULL;
+	if (state.dns_addrs) {
+		freeaddrinfo(state.dns_addrs);
+		state.dns_addrs = NULL;
 	}
-	tls_state.dns_cached = false;
-	mbedtls_ssl_config_free(&tls_state.conf);
+	state.dns_cached = false;
+	mbedtls_ssl_config_free(&state.conf);
 	os_close(fd);
 	if (!ok) {
 		fprintf(stderr, "FAIL dns stale address check\n");
@@ -259,9 +263,12 @@ main(int argc, char **argv)
 	u8 scratchbuf[1 << 16];
 	Arena scratch = arena_create(scratchbuf, sizeof scratchbuf);
 	ConnTls slot = {0};
-	if (!tls_setup(cafile, scratch)) {
+	TlsState state = {0};
+	slot.state = &state;
+	if (!tls_setup(&state, cafile, scratch)) {
 		fprintf(stderr, "tls_setup: %.*s\n",
-			(int)tls_state.err.len, (char *)tls_state.err.s);
+			(int)state.err.len, (char *)state.err.s);
+		tls_free(&slot);
 		return 1;
 	}
 
@@ -270,10 +277,13 @@ main(int argc, char **argv)
 		Str err = conn_err(&c);
 		fprintf(stderr, "connect failed: %.*s\n", (int)err.len, (char *)err.s);
 		conn_close(&c);
+		tls_free(&slot);
 		return 1;
 	}
 	if (want_imapfail) {
-		return imap_fail_run(c); // the ImapCon owns and closes it now
+		int status = imap_fail_run(c); // the ImapCon owns and closes it now
+		tls_free(&slot);
+		return status;
 	}
 
 	Str req = S("GET / HTTP/1.0\r\n\r\n");
@@ -354,5 +364,6 @@ main(int argc, char **argv)
 		}
 	}
 	conn_close(&c);
+	tls_free(&slot);
 	return status;
 }
